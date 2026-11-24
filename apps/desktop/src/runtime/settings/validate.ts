@@ -18,7 +18,7 @@ import { validateRouting } from '../routing/uses-settings.ts';
 import { validateLifecycle } from '../knowledge/lifecycle-settings.ts';
 import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
-import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, MAX_HINTS, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
+import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, MAX_HINTS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 import { validatePersonality } from '../personality/settings-section.ts'; // AF-006
 import { validateAppearance } from './appearance-schema.ts'; // AF-010/AF-008
 
@@ -119,6 +119,7 @@ function validateTour(o: Settings['onboarding']): void {
 const HHMM = new RegExp(PATTERNS.clock);
 const LANGUAGE = new RegExp(PATTERNS.language);
 const GOOGLE_CLIENT_ID = new RegExp(PATTERNS.googleClientId);
+const NAV_KEY = new RegExp(PATTERNS.navKey);
 
 /** Validates a complete Settings object (after merging). Throws WorkforceError('bad_request'). */
 export function validateSettings(s: Settings): void {
@@ -147,6 +148,9 @@ export function validateSettings(s: Settings): void {
     bad('preferences.declinedLogins', `a list of up to ${DECLINED_LOGINS_MAX} login keys such as "codex:default"`);
   }
   validateAppearance(s.appearance); // AF-010/AF-008
+  if (ui.navOrder !== undefined && (!Array.isArray(ui.navOrder) || ui.navOrder.length > NAV_ORDER_MAX || ui.navOrder.some((key) => typeof key !== 'string' || !NAV_KEY.test(key)))) {
+    bad('preferences.navOrder', `a list of up to ${NAV_ORDER_MAX} destination keys such as "tasks"`);
+  }
 
   const n = s.notifications;
   boolean(n.enabled, 'notifications.enabled');

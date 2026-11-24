@@ -29,6 +29,9 @@ const isPlain = (value: unknown): value is Plain => typeof value === 'object' &&
 /** The JSON Schema written beside settings.json. */
 export const SETTINGS_SCHEMA_FILE = 'settings.schema.json';
 
+/** preferences.navOrder: the most destination keys kept. */
+export const NAV_ORDER_MAX = 20;
+
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
 /** preferences.declinedLogins: the most keys kept, and the longest key (upstream 0.3.20). */
@@ -85,6 +88,7 @@ export const PATTERNS = {
   googleClientId: '^[A-Za-z0-9._-]{1,200}$',
   /** AF-002: a tour step or area id (onboarding.tourStep, onboarding.hints). */
   tourStep: '^[a-z0-9-]{0,40}$',
+  navKey: '^[a-z][a-z0-9-]{0,39}$',
   stun: '^stun:([A-Za-z0-9.-]{1,253}|\\[[0-9A-Fa-f:.]{2,45}\\])(:[0-9]{1,5})?$',
 } as const;
 
@@ -141,6 +145,11 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'declinedLogins', about: 'Plan logins you said "Not here" to (accounts › Found); the list holds on all your PCs – "Use" or "Add again" takes one out', type: 'array',
       allowed: `a list of up to ${DECLINED_LOGINS_MAX} login keys such as "codex:default", or [] (none)`, default: [],
       schema: { maxItems: DECLINED_LOGINS_MAX, items: { type: 'string', minLength: 1, maxLength: DECLINED_LOGIN_CHARS } } },
+    // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version
+    // does not know are left out there and its new destinations follow the named ones, so any list of keys is fine here.
+    { key: 'navOrder', about: 'Your order of the main destinations in the left rail and the phone tabs (drag them in the rail, or right-click › Reset order)', type: 'array',
+      allowed: `a list of destination keys such as "tasks", "chats", "team" (up to ${NAV_ORDER_MAX}), or [] (the default order)`, default: [],
+      schema: { maxItems: NAV_ORDER_MAX, items: { type: 'string', pattern: PATTERNS.navKey } } },
   ] },
   APPEARANCE_SECTION, // AF-010/AF-008: look and layout (appearance-schema.ts)
   { key: 'notifications', title: 'Notifications (to-dos for you, blockers and important messages always arrive)', keys: [

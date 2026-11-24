@@ -1,7 +1,8 @@
 // Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line
 // over the body's top, the body, the bottom tabs – all from shell/views.ts phoneView. Tabs in the rail's
-// order (My day – also the 'home' route – · Work – the task center – · Chats · Team; the For-you badge on My
-// day); a chat, an agent, a person or Team › Activity is pushed on top (Back, no tab bar) – and a task's
+// order (the person's, rail-order.ts navOrder – Plus #49; by default My day – also the 'home' route – · Work – the
+// task center – · Chats · Projects · Schedules · Team, each shown when this connection may load it; the For-you badge
+// on My day); a chat, an agent, a person or Team › Activity is pushed on top (Back, no tab bar) – and a task's
 // detail in Work, which takes the list's place (its Close leads back), and Settings (the list and a section,
 // Back in the frame's row) have no tab bar either: every screen with Back looks the same (C3 D-3). The top
 // row (lib/header.tsx, zone 'phone', class mobile-top) is drawn by the frame unless the body draws
@@ -42,7 +43,6 @@ import type { MethodName } from '../../shared/api/methods.ts';
 import { can } from '../lib/session.ts';
 import { platform } from '../lib/platform.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
-import type { NavKey } from '../lib/vocab.ts';
 import { paletteOpen } from '../lib/shell-state.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
 import { workspaceAttention } from '../workspace/attention.ts';
@@ -59,18 +59,20 @@ import { ProfileButton } from './ProfileMenu.tsx';
 import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
 import { phoneView } from './views.ts';
+import type { RailKey } from './nav-order.ts';
+import { navOrder } from './rail-order.ts';
 import type { PhoneView } from './views.ts';
 
-interface Tab { key: NavKey; icon: IconName; route: Route; match: (r: Route) => boolean; needs?: MethodName }
+interface Tab { key: RailKey; icon: IconName; route: Route; match: (r: Route) => boolean; needs?: MethodName }
 
-const tabs: Tab[] = [
-  { key: 'day', icon: 'sun', route: { view: 'day' }, match: (r) => r.view === 'day' || r.view === 'home', needs: 'todos.list' },
-  { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks', needs: 'tasks.list' },
-  { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat', needs: 'chats.list' },
-  { key: 'projects', icon: 'folders', route: { view: 'projects' }, match: (r) => r.view === 'projects', needs: 'projects.list' }, // AF-018
-  { key: 'schedules', icon: 'alarm', route: { view: 'schedules' }, match: (r) => r.view === 'schedules', needs: 'schedules.list' }, // #20
-  { key: 'team', icon: 'users-three', route: { view: 'team' }, match: (r) => r.view === 'team' },
-];
+const TABS: Readonly<Record<RailKey, Tab>> = {
+  day: { key: 'day', icon: 'sun', route: { view: 'day' }, match: (r) => r.view === 'day' || r.view === 'home', needs: 'todos.list' },
+  tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks', needs: 'tasks.list' },
+  chats: { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat', needs: 'chats.list' },
+  projects: { key: 'projects', icon: 'folders', route: { view: 'projects' }, match: (r) => r.view === 'projects', needs: 'projects.list' }, // AF-018
+  schedules: { key: 'schedules', icon: 'alarm', route: { view: 'schedules' }, match: (r) => r.view === 'schedules', needs: 'schedules.list' }, // #20
+  team: { key: 'team', icon: 'users-three', route: { view: 'team' }, match: (r) => r.view === 'team' },
+};
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
 const PROFILE: HeaderCell = { id: 'profile', slot: <ProfileButton size={30} placement="bottom-end" /> };
@@ -126,7 +128,7 @@ export function MobileShell() {
   // frame's rows with Back – the settings list (Back to Home) and a settings section (Back to all settings)
   const pushed = view.pushed || view.back !== null || (current.view === 'tasks' && !!current.task);
   const badge = forYouCount.value;
-  const shown = tabs.filter((tab) => !tab.needs || can(tab.needs));
+  const shown = navOrder.value.map((key) => TABS[key]).filter((tab) => !tab.needs || can(tab.needs));
   return (
     <div class={`mobile-shell${pushed ? ' pushed' : ''}${view.ownHeader ? ' own-header' : ''}`}>
       {!view.ownHeader && <TopRow key={view.key} view={view} />}
