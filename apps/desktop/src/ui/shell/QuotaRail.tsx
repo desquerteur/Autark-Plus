@@ -12,7 +12,9 @@
 // the name): the ring goes round the plan's picture (lib/account-avatar.tsx: the provider's logo, else the account's
 // avatar, else its initials – never empty), the weekly % has its own line, and the wait line shows the weekly reset
 // ("2d 5h") when the plan has no 5-hour reset to count down. The stack is the tour's `accounts` target.
-// The plan in use first, then by weekly share; max 4 + "+n". A stale reading dims the badge.
+// The plan in use first, then by weekly share. 24.11.2026 upstream (BCAC2C92: "unten links unbedingt alle Pläne sehen –
+// nicht nur +1", ported 5.12.2026 for Plus #49): every plan has its badge, no "+n"; the stack takes the rail's free
+// height and scrolls past it, a soft edge at the top or bottom says more is there. A stale reading dims the badge.
 // Details on hover/focus/click: the picture, the plan's name and kind ("Max subscription"), every limit window with bar, share
 // left and "resets in 42 min", the next plan and
 // – B-044 – a Codex plan's banked resets with the next one's expiry (labels and shares from the shared helper, lib/limits.ts).
@@ -23,7 +25,7 @@
 // monitor then re-reads plans that are due. A runtime timer covers usage in other apps too.
 // Owns: the badges and the details card. Never: invents values (unknown or a passed reset → "–"), polls, or names the provider in text.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { UsageSummary } from '../../shared/model/providers.ts';
 import { Popover } from '../lib/ui.tsx';
 import { accounts, usage } from '../lib/store.ts';
@@ -34,10 +36,9 @@ import { countdown, fiveHourOf, leftOf, nextCredit, quotaLabel, railWait, resetC
 import { AccountAvatar } from '../lib/account-avatar.tsx';
 import { kindText } from '../lib/account-face.ts';
 import { USAGE_REFRESH_MS, refreshUsage } from '../lib/usage-refresh.ts';
+import { hiddenEdges } from './quota-stack.ts';
 
 let signalledAt = 0;
-/** Badges shown before "+n". */
-const VISIBLE = 4;
 /** The ring: radius and stroke in a 28 px box. */
 const RING_R = 12.5;
 const RING_C = 2 * Math.PI * RING_R;
@@ -182,15 +183,27 @@ export function QuotaRail() {
     window.addEventListener('focus', front);
     return () => { document.removeEventListener('visibilitychange', front); window.removeEventListener('focus', front); };
   }, []);
+  const stack = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ above: false, below: false });
   const list = sorted(usage.value);
+  useLayoutEffect(() => {
+    const element = stack.current;
+    if (!element) return;
+    const measure = () => {
+      const next = hiddenEdges(element.scrollTop, element.clientHeight, element.scrollHeight);
+      setEdges((last) => (last.above === next.above && last.below === next.below ? last : next));
+    };
+    measure();
+    element.addEventListener('scroll', measure, { passive: true });
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined;
+    observer?.observe(element);
+    return () => { element.removeEventListener('scroll', measure); observer?.disconnect(); };
+  }, [list.length]);
   if (!list.length) return null;
-  const visible = list.slice(0, VISIBLE);
-  const rest = list.length - visible.length;
   const next = list.find((entry) => !entry.active);
   return (
-    <div class="usage-stack" data-tour="accounts">
-      {visible.map((entry) => <Badge key={entry.accountId} entry={entry} next={next} />)}
-      {rest > 0 && <span class="usage-more tabular" title={list.slice(VISIBLE).map(planName).join(', ')}>+{rest}</span>}
+    <div ref={stack} class={`usage-stack${edges.above ? ' more-above' : ''}${edges.below ? ' more-below' : ''}`} data-tour="accounts" aria-label={`${list.length} plans`} role="group">
+      {list.map((entry) => <Badge key={entry.accountId} entry={entry} next={next} />)}
     </div>
   );
 }

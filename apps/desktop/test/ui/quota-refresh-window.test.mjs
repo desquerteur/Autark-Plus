@@ -36,6 +36,10 @@ function quotaTransport() {
     return frame && asked.has(frame.id) && 'result' in frame ? { ...frame, result: entry(72) } : frame;
   } });
   window.__quotaPush = (left) => port.dispatchEvent(new MessageEvent('message', { data: { event: 'usage.updated', data: entry(left) } }));
+  // Plus #49 (upstream a9d209b9): many plans at once – the first one full (100% weekly left)
+  window.__quotaPushMany = (count) => port.dispatchEvent(new MessageEvent('message', { data: { event: 'usage.updated', data:
+    Array.from({ length: count }, (_, i) => ({ ...entry(i === 0 ? 100 : 90 - i * 5)[0], accountId: `acc_many_${i}`, label: `Plan ${i + 1}`,
+      provider: i % 2 ? 'claude' : 'codex', active: i === 0 })) } }));
 }
 
 test('quota badges follow 72 → 36 on events without hover or reload', { timeout: 180_000 }, async (t) => {
@@ -84,6 +88,32 @@ test('quota badges follow 72 → 36 on events without hover or reload', { timeou
     }
     if (width <= 640) await page.keyboard.press('Escape');
   }
+
+  // ---- Plus #49: nine plans in a short window – every one has its badge (no "+n"), the stack scrolls with a soft
+  // edge where badges are hidden, a full weekly share reads "100%" on its own line inside the badge
+  await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; win.setMinimumSize(320, 300); win.setSize(1280, 640); });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__quotaPushMany(9));
+  const stack = page.locator('.rail .usage-stack');
+  await page.waitForFunction(() => document.querySelectorAll('.rail .usage-stack .usage-badge').length === 9);
+  assert.equal(await page.locator('.rail .usage-more').count(), 0, 'no "+n"');
+  assert.equal(await stack.getAttribute('aria-label'), '9 plans');
+  assert.equal(await stack.getAttribute('data-tour'), 'accounts', 'still the tour\'s accounts target');
+  const box = await stack.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
+  assert.ok(box.scroll > box.client, `the nine badges overflow the rail here (${box.client}/${box.scroll})`);
+  await page.waitForFunction(() => document.querySelector('.rail .usage-stack')?.classList.contains('more-below'));
+  assert.equal(await stack.evaluate((el) => el.classList.contains('more-above')), false);
+  const full = page.locator('.rail .usage-badge').first().locator('.usage-value');
+  assert.equal(await full.textContent(), '100%');
+  assert.ok(await full.evaluate((el) => el.scrollWidth <= el.clientWidth), '"100%" fits its line');
+  await page.screenshot({ path: path.join(shots, 'quota-many-top-light.png') });
+  await stack.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.waitForFunction(() => { const el = document.querySelector('.rail .usage-stack'); return el?.classList.contains('more-above') && !el.classList.contains('more-below'); });
+  await page.locator('.rail .usage-badge').last().scrollIntoViewIfNeeded();
+  assert.ok(await page.locator('.rail .usage-badge').last().isVisible(), 'the last plan can be reached');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: path.join(shots, 'quota-many-bottom-dark.png') });
   assert.deepEqual(errors, []);
   t.diagnostic(`screenshots: ${shots}`);
 });

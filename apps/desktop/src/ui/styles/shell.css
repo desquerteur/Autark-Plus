@@ -230,9 +230,14 @@
    in the provider's colour (no provider name in text), the wait to the next reset, the plan's name; 10 px is the rail's
    smallest text; details on hover */
 .usage-stack {
-  display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 1 auto; min-height: 0;
-  max-height: min(45vh, 300px); overflow: hidden auto; scrollbar-width: none;
+  /* 24.11.2026 (BCAC2C92): every plan – the stack takes the rail's free height and scrolls past it; a soft edge where
+     badges are hidden (more-above / more-below) */
+  display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 1 auto; min-height: 61px; /* one whole Plus badge (AF-009) */
+  overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none;
 }
+.usage-stack.more-below { mask-image: var(--mask-fade-stack-below); }
+.usage-stack.more-above { mask-image: var(--mask-fade-stack-above); }
+.usage-stack.more-above.more-below { mask-image: var(--mask-fade-stack-both); }
 .usage-badge {
   --plan: var(--provider-codex); --plan-bar: var(--provider-codex-bar);
   display: flex; flex-direction: column; align-items: center; flex: none;
@@ -254,7 +259,6 @@
 .usage-value, .usage-wait, .usage-name { display: block; flex: none; align-self: stretch; height: 11px; overflow: hidden; font-size: 10px; line-height: 11px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .usage-wait { color: var(--secondary); }
 .usage-name { color: var(--muted); }
-.usage-more { flex: none; color: var(--muted); font-size: 11px; line-height: 16px; cursor: default; }
 .popover.usage-popover { padding: 14px 16px; font-size: 12px; }
 .usage-card { --plan: var(--provider-codex); --plan-bar: var(--provider-codex-bar); }
 .usage-card h4 { margin: 0 0 8px; color: var(--plan); font-size: 13px; font-weight: 600; }
