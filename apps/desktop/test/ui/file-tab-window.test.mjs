@@ -1,6 +1,6 @@
 // Real Electron check of the file tab: the "+" page's Files starts at the data folder, a click opens a file in a tab of its
 // own, Up goes up; a typed text gets the dot, Ctrl+S writes it; a change on disk is followed while nothing waits and is a
-// notice with Reload under typed text; a 1 MB file stays usable; a binary and a very large file say so; a path that holds
+// notice with Reload under typed text; a CSV is a bounded table to read with Edit / Read (#50); a 1 MB file stays usable; a binary and a very large file say so; a path that holds
 // nothing shows the not-found page with Create; the path slot takes a typed path; a draft survives leaving the tab; Settings' file cell opens the tab (a right click keeps Open with system); Skills &
 // memory opens a skill and a memory; an agent's SYSTEM.md opens; light and dark, 640×480. A temp profile, the demo engine.
 // Owns: these user paths. Never: touches the person's profile.
@@ -153,6 +153,43 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await openPath(note);
   await page.waitForFunction(() => /draft/.test(document.querySelector('textarea.file-field')?.value ?? ''));
   assert.equal(await dirty(), 1, 'the draft came back with the path');
+
+  // ---- #50: a CSV opens as a table to read – header held, numbers right-aligned, quoted cells as text (never HTML);
+  // Edit shows the field with the whole file, Read the table again; a typed change shows in the table
+  const csv = path.join(elsewhere, 'sales.csv');
+  const rows = Array.from({ length: 2100 }, (_, i) => `${i + 1};"Item ${i + 1}; ""quoted""";${(i * 1.5).toFixed(2).replace('.', ',')}`);
+  await writeFile(csv, `﻿No;Name;Amount\r\n"0";"<img src=x onerror=alert(1)>";"1.234,50"\r\n${rows.join('\r\n')}\r\n`);
+  await openPath(csv);
+  const grid = page.locator('.pane-file .file-read.is-table table.file-table');
+  await grid.waitFor();
+  assert.deepEqual(await grid.locator('thead th').allTextContents(), ['No', 'Name', 'Amount']);
+  assert.equal(await grid.locator('tbody tr').count(), 2000, 'at most 2,000 rows drawn');
+  assert.match(await page.locator('.file-table-note').textContent(), /the first 2\D?000 of 2\D?101 rows/); // the app's number locale
+  assert.equal(await grid.locator('tbody tr').first().locator('td').nth(1).textContent(), '<img src=x onerror=alert(1)>', 'a cell is text');
+  assert.equal(await grid.locator('img').count(), 0, 'no HTML from the file');
+  assert.equal(await grid.locator('tbody tr').nth(1).locator('td').nth(1).textContent(), 'Item 1; "quoted"');
+  assert.deepEqual(await grid.locator('thead th').evaluateAll((cells) => cells.map((cell) => cell.classList.contains('num'))), [true, false, true]);
+  const readPage = page.locator('.pane-file .file-read');
+  await readPage.evaluate((el) => { el.scrollTop = 4000; });
+  const headTop = await grid.locator('thead th').first().evaluate((el) => el.getBoundingClientRect().top - el.closest('.file-read').getBoundingClientRect().top);
+  assert.ok(Math.abs(headTop) <= 1, `the header stays on top while rows scroll (${headTop})`);
+  await shot('07a-csv-table-light');
+  await scheme('dark'); await shot('07b-csv-table-dark'); await scheme('light');
+  const mode = page.locator('.pane-file .file-mode button');
+  await expectStable(page, ['.pane-file .file-dot', '.pane-file .file-mode', '.pane-file .pane-foot-text', '.browser-address-form'], async () => { await mode.click(); await field.waitFor(); });
+  assert.equal(await mode.textContent(), 'Read');
+  assert.match(await field.inputValue(), /No;Name;Amount\n"0";/, 'Edit shows the whole file');
+  assert.match(await field.inputValue(), /\n2100;"Item 2100; ""quoted""";/, 'past the 2,000 rows too');
+  await field.click();
+  await page.keyboard.press('Control+Home');
+  if ((await field.inputValue()).startsWith('﻿')) await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('#');
+  await mode.click();
+  await grid.waitFor();
+  assert.equal(await grid.locator('thead th').first().textContent(), '#No', 'the table reads the typed text');
+  await mode.click();
+  await field.waitFor();
+  assert.match(await field.inputValue(), /#No;Name/, 'the field is filled again after the table');
 
   // ---- 1 MB: loads, and a keystroke stays quick
   const big = path.join(elsewhere, 'big.txt');

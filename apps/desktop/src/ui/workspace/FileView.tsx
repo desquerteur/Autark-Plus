@@ -10,7 +10,11 @@
 // place, for a linked PC's file too – that PC stores it first). A linked PC's file has "Show a copy here" (a day-long
 // copy shown in its folder; on the phone every file "Save to phone" / "Download") at the line's end and under a file
 // that is no text – there from the tab's start, so nothing moves (file-tabs.ts saveHere, saveHereWords).
-// Owns: the field and the line. Never: saves or decides anything itself (file-doc.ts, file-tabs.ts).
+// 24.11.2026 upstream (B249F927, ported 5.12.2026 for Plus #50): a CSV or TSV file opens as a table to read
+// (csv-table.ts: header held, at most 2,000 rows and 60 columns, a line above it says what was left out; number
+// columns right-aligned; cells are text, never HTML) – Edit / Read in one fixed cell of the line switches it to the
+// field and back; the choice stays with the tab while the app runs.
+// Owns: the field, the table page and the line. Never: saves or decides anything itself (file-doc.ts, file-tabs.ts).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useContextMenu } from '../lib/context-menu.tsx';
@@ -22,6 +26,7 @@ import { fileStatus, POLL_MS } from './file-doc.ts';
 import { docFor, openFolderTab, openWithSystem, pathMenu, releaseDoc, saveHere, saveHereWords, savesHere, showable, showInMedia } from './file-tabs.ts';
 import { writeArea } from './NotesView.tsx';
 import { PathMissing } from './PathMissing.tsx';
+import { TABLE_MAX_COLUMNS, isTable, parseTable } from './csv-table.ts';
 import { useSpace } from './space.ts';
 import { useScrollPosition } from './view-sync.ts';
 
@@ -35,6 +40,28 @@ function SaveHere(props: { path: string; device?: string; class: string; disable
     saveHere(props.path, props.device).catch((error: unknown) => toastError(error, words.failed)).finally(() => setSaving(false));
   };
   return <button type="button" class={props.class} title={words.hint} disabled={saving || props.disabled} onClick={save}>{words.label}</button>;
+}
+
+/** Per tab: a CSV or TSV file shows its read page (true, the start) or its field (false). */
+const reading = new Map<string, boolean>();
+
+/** A CSV file's read page: the table with its header held at the top while the rows scroll. */
+function TableRead(props: { text: string; path: string }) {
+  const table = useMemo(() => parseTable(props.text, props.path), [props.text, props.path]);
+  const cut = [
+    table.rows.length < table.total ? `the first ${table.rows.length.toLocaleString()} of ${table.total.toLocaleString()} rows` : '',
+    table.columns > TABLE_MAX_COLUMNS ? `the first ${TABLE_MAX_COLUMNS} of ${table.columns} columns` : '',
+  ].filter(Boolean);
+  if (!table.header.length) return <p class="pane-note">This file holds no rows.</p>;
+  return (
+    <>
+      {cut.length > 0 && <p class="file-table-note">Showing {cut.join(' and ')} – Edit shows the whole file.</p>}
+      <table class="file-table">
+        <thead><tr>{table.header.map((cell, i) => <th key={i} scope="col" class={table.numeric[i] ? 'num' : undefined}>{cell}</th>)}</tr></thead>
+        <tbody>{table.rows.map((row, r) => <tr key={r}>{row.map((cell, i) => <td key={i} class={table.numeric[i] ? 'num' : undefined}>{cell}</td>)}</tr>)}</tbody>
+      </table>
+    </>
+  );
 }
 
 function NoEditor(props: { id: string; space: string; path: string; text: string; device?: string }) {
@@ -56,6 +83,10 @@ export function FileView(props: { id: string; path: string; device?: string }) {
   const doc = useMemo(() => docFor(path, device), [path, device]);
   const state = doc.state.value;
   const area = useRef<HTMLTextAreaElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const table = isTable(path);
+  const [read, setRead] = useState(() => table && reading.get(id) !== false);
+  const toggle = () => { reading.set(id, !read); setRead(!read); };
   const menu = useContextMenu(() => pathMenu(path, device));
   useEffect(() => {
     void doc.open();
@@ -64,9 +95,11 @@ export function FileView(props: { id: string; path: string; device?: string }) {
     document.addEventListener('visibilitychange', shown);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', shown); releaseDoc(doc); };
   }, [doc]);
-  useLayoutEffect(() => { if (area.current) writeArea(area.current, doc.text); }, [doc, state.revision, state.phase]);
+  useLayoutEffect(() => { if (area.current) writeArea(area.current, doc.text); }, [doc, state.revision, state.phase, read]);
   useEffect(() => { if (state.phase === 'folder') openFolderTab(path, id, space, device); }, [state.phase]);
-  useScrollPosition(id, area, state.phase === 'text' ? state.revision : -1, false); // B-080: by fraction (wrapped rows differ by width)
+  const shown = state.phase === 'text' ? state.revision : -1;
+  useScrollPosition(id, area, read ? -2 : shown, false); // B-080: by fraction (wrapped rows differ by width)
+  useScrollPosition(id, page, read ? shown : -2, false);
 
   const size = fileSize(state.size);
   const onKeyDown = (event: KeyboardEvent) => {
@@ -78,13 +111,16 @@ export function FileView(props: { id: string; path: string; device?: string }) {
   if (state.phase === 'large') return <div class="pane-view"><NoEditor id={id} space={space} path={path} device={device} text={`This file is too large to edit here (${size}).`} /></div>;
   return (
     <div class="pane-view pane-file" onKeyDown={onKeyDown}>
-      {state.phase === 'text'
+      {state.phase === 'text' && read
+        ? <div ref={page} class="file-read is-table" tabIndex={0} aria-label="Table"><TableRead text={doc.text} path={path} /></div>
+        : state.phase === 'text'
         ? <textarea ref={area} class="pane-notes-field file-field" aria-label="File text" wrap="soft" spellcheck={false} autocomplete="off" onInput={(event) => doc.edit(event.currentTarget.value)} />
         : <div class="pane-stage">{state.phase === 'failed' ? <p class="pane-note">{state.error}</p> : <Spinner label="Loading file" />}</div>}
       <div class={`pane-foot${state.error ? ' is-error' : ''}`} {...menu}>
         <span class={`file-dot${state.dirty ? ' is-dirty' : ''}`} role="img" aria-label={state.dirty ? 'Not saved' : 'Saved'} />
         <span class="pane-foot-text" role="status" aria-live="polite">{state.phase === 'text' ? fileStatus(state, size, modKey) : ''}</span>
         <span class="pane-foot-action">{state.changed && <button type="button" class="button secondary" onClick={() => void doc.load()}>Reload</button>}</span>
+        {table && <span class="file-mode"><button type="button" class="button secondary" disabled={state.phase !== 'text'} onClick={toggle}>{read ? 'Edit' : 'Read'}</button></span>}
         <SaveHere path={path} device={device} class="button secondary pane-foot-button" disabled={state.phase !== 'text' || state.fresh} />
       </div>
     </div>
