@@ -351,3 +351,33 @@ test('schedules.create (#20): an agent job for a contact chat, a message and a r
   const listed = (await f.owner.call<Schedule[]>('schedules.list')).find((entry) => entry.id === job.id)!;
   assert.deepEqual(listed.history?.map((run) => [run.outcome, run.manual]), [['ok', true]]);
 });
+
+
+test('Schedules page team jobs keep their title and instructions through Edit and use existing owner delegation', async t => {
+  const f = setup(); t.after(f.cleanup);
+  const job = await f.owner.call<Schedule>('schedules.create', { kind: 'routine', title: 'Team inbox', body: 'Inspect the shared inbox', spec: { everyMs: 3_600_000 }, conversationId: f.chat.id });
+  assert.equal(job.ownerId, 'human');
+  const saved = await f.owner.call<Schedule>('schedules.update', { id: job.id, title: 'Daily team inbox', body: 'Inspect mail and report blockers', priority: 'important' });
+  assert.equal(saved.payload.taskTemplate?.title, 'Daily team inbox');
+  assert.equal(saved.payload.taskTemplate?.notes, 'Inspect mail and report blockers');
+  assert.equal(saved.payload.priority, 'important');
+  await f.owner.call('schedules.runNow', { id: job.id });
+  await new Promise(resolve => setImmediate(resolve));
+  const task = f.tasks.list().find(task => task.origin?.source === 'schedule:' + job.id);
+  assert.ok(task);
+  assert.equal(task.title, 'Daily team inbox');
+  assert.equal(task.notes, 'Inspect mail and report blockers');
+  assert.equal(task.assigneeId, 'ag_ava');
+  assert.equal(task.conversationId, f.chat.id);
+  assert.equal(task.priority, 1);
+  assert.equal((await f.todo.request('schedules.create', { kind: 'routine', body: 'Not permitted', spec: { everyMs: 3_600_000 } })).error?.code, 'forbidden');
+});
+
+
+test('team page edit restoration leaves composer task-post title/checklist rewording unchanged', async t => {
+  const f = setup(); t.after(f.cleanup);
+  const job = await f.owner.call<Schedule>('messages.schedule', { conversationId: f.chat.id, body: 'Old title\n- First step', spec: { everyMs: 3_600_000 }, asTask: true });
+  const saved = await f.owner.call<Schedule>('schedules.update', { id: job.id, body: 'New title\nKeep the summary\n- Check the report' });
+  assert.equal(saved.payload.body, 'New title\nKeep the summary\n- Check the report');
+  assert.deepEqual(saved.payload.taskTemplate, { title: 'New title', notes: 'Keep the summary', steps: ['Check the report'] });
+});

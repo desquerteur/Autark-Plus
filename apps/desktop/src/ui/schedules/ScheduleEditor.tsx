@@ -75,7 +75,8 @@ export function ScheduleEditor(props: { schedule?: Schedule; preset?: Preset; on
   const chats = useMemo(() => conversations.value.slice().sort((a, b) => chatTitle(a).localeCompare(chatTitle(b))), [conversations.value]);
 
   useEffect(() => { rpc.call('bridges.list').then(setBridges, () => setBridges([])); }, []);
-  useEffect(() => { if (!draft.agentId && lead) patch({ agentId: lead }); }, [lead]);
+  // Agents can arrive after the form mounts: default only the latest empty draft, not a stale render.
+  useEffect(() => { if (lead) setDraft(current => current.agentId ? current : { ...current, agentId: lead }); }, [lead]);
 
   const built = build(draft, form, now);
   const upcoming = useUpcoming(form, now);
@@ -97,7 +98,7 @@ export function ScheduleEditor(props: { schedule?: Schedule; preset?: Preset; on
 
   return (
     <form class="schedule-editor" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      {!editing && <Segmented label="Kind" value={type} onChange={(value: DraftType) => patch({ type: value })} options={(['job', 'message', 'reminder', 'timer'] as const).map((value) => ({ value, label: TYPE_LABEL[value] }))} />}
+      {!editing && <Segmented label="Kind" value={type} onChange={(value: DraftType) => patch({ type: value, ...(value === 'reminder' && draft.agentId === 'team' ? { agentId: lead } : {}) })} options={(['job', 'message', 'reminder', 'timer'] as const).map((value) => ({ value, label: TYPE_LABEL[value] }))} />}
       <p class="schedule-hint">{TYPE_HINT[type]}</p>
       {!editing && (
         <div class="schedule-words">
@@ -116,6 +117,7 @@ export function ScheduleEditor(props: { schedule?: Schedule; preset?: Preset; on
       {(type === 'job' || type === 'reminder') && (
         <label class="schedule-field-block"><span class="schedule-label">Agent</span>
           <select class="select" aria-label="Agent" value={draft.agentId} disabled={editing} onChange={(event) => patch({ agentId: (event.currentTarget as HTMLSelectElement).value })}>
+            {type === 'job' && <option value="team">Team - Autark picks the owner</option>}
             {agentList.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
           </select>
         </label>

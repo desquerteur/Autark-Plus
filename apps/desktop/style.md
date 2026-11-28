@@ -137,3 +137,9 @@ screen's look changes.
 - Checklist uses 12px tabular text and a 4px progress track (`--field`, filled `--text`, maximum 160px wide), matching the existing task progress bar.
 - Next step uses 13px text; owner, dated wait, creation age and next note use 12px `--muted`. Stuck text uses `--warn` and the shared stuck rule.
 - Existing app fonts and bell icon; no new images. Meta text wraps, including long unbroken paths. Below 460px cards use 10px/12px padding and remove the body's 34px indent.
+
+
+### Schedules: team routines and message history (backup parity, 28 Nov 2026)
+- Agent job's existing Agent select gains ?Team - Autark picks the owner?; Reminder stays single-agent. No new color, font, spacing or asset: the existing select and schedule hint styles apply. Existing jobs keep their chosen owner; team jobs read Team in the detail subtitle.
+- Successful message history rows gain ?Open chat? alongside the existing task-link behavior for routines/reminders. Only chats present in the session's visible chat map with chats.get capability get a link. Failed/skipped/ended rows have no chat link.
+- Chat/task links share text-button styling, 12px font and auto left margin; the existing history flex-wrap, 4px/12px gaps and phone padding keep rows within 360px. Existing text/focus/theme tokens are unchanged.

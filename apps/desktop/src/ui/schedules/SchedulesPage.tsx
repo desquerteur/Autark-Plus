@@ -22,7 +22,7 @@ import { ensureSchedules, deleteSchedule, schedules, schedulesLoaded, setSchedul
 import { ScheduleEditor } from './ScheduleEditor.tsx';
 import type { Preset } from './ScheduleEditor.tsx';
 import { KIND_ICON, nextText, ruleOf } from './SchedulesNav.tsx';
-import { duplicateDraft, editable, KIND_LABEL, outcomeText } from './schedules-model.ts';
+import { duplicateDraft, editable, KIND_LABEL, outcomeText, messageRunChat } from './schedules-model.ts';
 import { formFromSpec } from '../chat/composer/schedule-form.ts';
 import { localZone } from '../chat/composer/schedule-mode.ts';
 
@@ -99,7 +99,7 @@ function Detail(props: { schedule: Schedule }) {
   const [running, setRunning] = useState(false);
   const upcoming = useNextRuns(schedule);
   const history = (schedule.history ?? []).slice().reverse();
-  const owner = schedule.ownerId === 'human' ? 'You' : agentName(schedule.ownerId);
+  const owner = schedule.ownerId === 'human' ? (schedule.kind === 'routine' ? 'Team' : 'You') : agentName(schedule.ownerId);
   const chat = schedule.conversationId ? conversationMap.value.get(schedule.conversationId) : undefined;
   const manage = can('schedules.update');
 
@@ -166,6 +166,7 @@ function Detail(props: { schedule: Schedule }) {
                   <li key={`${run.at}:${run.firedAt}`} class={`schedule-run ${run.outcome}`}>
                     <span class="tabular" title={`Planned ${fullDate(run.at)}`}>{fullDate(run.firedAt)}</span>
                     <span class="schedule-run-outcome">{outcomeText(run)}</span>
+                    {messageRunChat(schedule, run) && chat && can('chats.get') && <button type="button" class="text-button schedule-run-chat" onClick={() => go.chat(chat.id)}>Open chat</button>}
                     {run.taskId && <button type="button" class="text-button schedule-run-task" onClick={() => selectTask(run.taskId!)}>{run.outcome === 'skipped' ? 'Open task' : 'Task'}</button>}
                   </li>
                 ))}

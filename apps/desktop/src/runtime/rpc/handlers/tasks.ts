@@ -265,8 +265,9 @@ export function register(table: HandlerTable): void {
     // T11: rewording the person's own message or task post (schedules/post.ts refuses agents' ones).
     const reword = { body: optText(o, 'body', { max: 100_000, multiline: true }), priority: optOneOf(o, 'priority', POST_PRIORITIES), mentions: optIds(o, 'mentions', 50) };
     const title = optText(o, 'title', { max: 120 });
-    if (current.ownerId !== HUMAN_ID && (current.kind === 'routine' || current.kind === 'reminder') && (reword.body !== undefined || reword.priority !== undefined)) {
-      // #20: the Schedules page edits an agent's job or reminder text and level (the person sees and owns every schedule)
+    if ((current.ownerId !== HUMAN_ID || (current.kind === 'routine' && current.payload.body === undefined)) && (current.kind === 'routine' || current.kind === 'reminder') && (reword.body !== undefined || reword.priority !== undefined)) {
+      // #20: page jobs keep title and instructions separate, also team-owned ones (no payload.body).
+      // Composer task posts have payload.body and keep rewordPost's first-line/checklist semantics below.
       if (current.kind === 'routine') {
         const template = { ...(current.payload.taskTemplate ?? { title: current.title }), ...(title !== undefined ? { title } : {}) };
         if (reword.body !== undefined) template.notes = reword.body;

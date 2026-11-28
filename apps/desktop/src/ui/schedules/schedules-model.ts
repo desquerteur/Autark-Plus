@@ -17,6 +17,7 @@ export interface Draft {
   title: string;
   /** The job's instructions, the message's text or the reminder's note. */
   body: string;
+  /** 'team' is the explicit job-only choice; the RPC omits agentId to reuse its owner pick. */
   agentId: string;
   /** The chat a message is posted in, or where a job's result goes (the contact's chat; '' = none). */
   conversationId: string;
@@ -25,7 +26,7 @@ export interface Draft {
 
 export const TYPE_LABEL: Record<DraftType, string> = { job: 'Agent job', message: 'Message', reminder: 'Reminder', timer: 'For me' };
 export const TYPE_HINT: Record<DraftType, string> = {
-  job: 'An agent works on it at the set time – e.g. researches the news – and can send the result to a contact.',
+  job: 'An agent or the team works on it at the set time – e.g. researches the news – and can send the result to a contact.',
   message: 'Posts your text into a chat at the set time, as if you wrote it then.',
   reminder: 'Wakes an agent with a note to itself – nothing is posted in a chat.',
   timer: 'Adds a reminder to My day and notifies you at the set time – no agent, nothing is posted.',
@@ -46,7 +47,7 @@ export function duplicateDraft(schedule: Schedule): Draft {
 export function draftOf(schedule: Schedule): Draft {
   const type: DraftType = schedule.kind === 'routine' ? 'job' : schedule.kind === 'reminder' || schedule.kind === 'timer' ? schedule.kind : 'message';
   const body = type === 'job' ? schedule.payload.taskTemplate?.notes ?? schedule.payload.body ?? '' : type === 'reminder' || type === 'timer' ? schedule.payload.note ?? '' : schedule.payload.body ?? '';
-  return { type, title: schedule.title, body, agentId: schedule.ownerId === 'human' ? '' : schedule.ownerId, conversationId: schedule.conversationId ?? '', important: schedule.payload.priority === 'important' };
+  return { type, title: schedule.title, body, agentId: schedule.ownerId === 'human' ? (type === 'job' ? 'team' : '') : schedule.ownerId, conversationId: schedule.conversationId ?? '', important: schedule.payload.priority === 'important' };
 }
 
 /** Whether the form can show and change this schedule (not a to-do's timer – it follows its to-do; the person's own reminders are). */
@@ -83,7 +84,7 @@ export type Built = { create: CreateParams; update: Omit<Methods['schedules.upda
 export function build(draft: Draft, form: ScheduleForm, now: number): Built {
   const body = draft.body.trim();
   if (draft.type === 'message' && !draft.conversationId) return { error: 'Pick the chat the message is posted in.' };
-  if ((draft.type === 'job' || draft.type === 'reminder') && !draft.agentId) return { error: 'Pick the agent.' };
+  if ((draft.type === 'job' || draft.type === 'reminder') && (!draft.agentId || (draft.type === 'reminder' && draft.agentId === 'team'))) return { error: 'Pick the agent.' };
   if (!body) return { error: draft.type === 'job' ? 'Write what the agent should do.' : draft.type === 'message' ? 'Write the message.' : draft.type === 'timer' ? 'Write what to remind you of.' : 'Write the note for the agent.' };
   const rule = scheduleSpec(form, now);
   if ('error' in rule) return { error: rule.error };
@@ -93,8 +94,14 @@ export function build(draft: Draft, form: ScheduleForm, now: number): Built {
   return {
     create: {
       kind: draft.type === 'job' ? 'routine' : draft.type, body, spec: rule.spec, ...(title ? { title } : {}), ...(leveled ? { priority } : {}),
-      ...(draft.type === 'job' || draft.type === 'reminder' ? { agentId: draft.agentId } : {}), ...(draft.type !== 'timer' && draft.conversationId ? { conversationId: draft.conversationId } : {}),
+      ...((draft.type === 'job' || draft.type === 'reminder') && draft.agentId !== 'team' ? { agentId: draft.agentId } : {}), ...(draft.type !== 'timer' && draft.conversationId ? { conversationId: draft.conversationId } : {}),
     },
     update: { body, spec: rule.spec, ...(title ? { title } : {}), ...(leveled ? { priority } : {}) },
   };
+}
+
+/** Messages keep a fixed destination: older successful history rows need no migration to link it.
+ * The renderer also checks its visible chat map before offering navigation. */
+export function messageRunChat(schedule: Schedule, run: ScheduleRun): string | undefined {
+  return schedule.kind === 'message' && run.outcome === 'ok' ? schedule.conversationId : undefined;
 }

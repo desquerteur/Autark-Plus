@@ -2,7 +2,7 @@
 // history words and the route.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { build, draftOf, duplicateDraft, editable, emptyDraft, outcomeText, sortSchedules } from '../../../src/ui/schedules/schedules-model.ts';
+import { build, draftOf, duplicateDraft, editable, emptyDraft, outcomeText, sortSchedules, messageRunChat } from '../../../src/ui/schedules/schedules-model.ts';
 import { defaultForm } from '../../../src/ui/chat/composer/schedule-form.ts';
 import { formatRoute, parseRoute } from '../../../src/ui/lib/router.ts';
 import type { Schedule } from '../../../src/shared/model/tasks.ts';
@@ -74,4 +74,28 @@ test('"For me" is the person\'s own reminder (a timer): no agent, chat or level;
 test('Duplicate fills a new draft with a copy of the schedule, titled as a copy', () => {
   const job = item({ kind: 'routine', ownerId: 'ag_1', title: 'News', conversationId: 'ch_x', payload: { taskTemplate: { title: 'News', notes: 'Do it' } } });
   assert.deepEqual(duplicateDraft(job), { type: 'job', title: 'News (copy)', body: 'Do it', agentId: 'ag_1', conversationId: 'ch_x', important: false });
+});
+
+
+test('a team job omits agentId and survives Edit/Duplicate; reminders still need one agent', () => {
+  const draft = { ...emptyDraft('job', 'team'), body: 'Check the inbox', conversationId: 'ch_x' };
+  const built = build(draft, daily, NOW);
+  assert.ok('create' in built);
+  assert.equal(built.create.agentId, undefined, 'no agent means the existing team owner-pick path');
+  assert.equal(built.create.kind, 'routine');
+  assert.equal(built.create.conversationId, 'ch_x');
+  const stored = item({ kind: 'routine', ownerId: 'human', payload: { taskTemplate: { title: 'Inbox', notes: draft.body } } });
+  assert.equal(draftOf(stored).agentId, 'team');
+  assert.equal(duplicateDraft(stored).agentId, 'team');
+  assert.deepEqual(build({ ...draft, type: 'reminder' }, daily, NOW), { error: 'Pick the agent.' });
+});
+
+test('only successful message runs link their fixed destination chat; task/reminder/failure history is unchanged', () => {
+  const message = item({ conversationId: 'ch_x' });
+  const ok = { at: 1, firedAt: 2, outcome: 'ok' as const };
+  assert.equal(messageRunChat(message, ok), 'ch_x');
+  assert.equal(messageRunChat(message, { ...ok, manual: true }), 'ch_x');
+  for (const outcome of ['skipped', 'failed', 'ended'] as const) assert.equal(messageRunChat(message, { ...ok, outcome }), undefined);
+  for (const kind of ['routine', 'reminder', 'timer'] as const) assert.equal(messageRunChat({ ...message, kind }, ok), undefined);
+  assert.equal(messageRunChat({ ...message, conversationId: undefined }, ok), undefined);
 });
