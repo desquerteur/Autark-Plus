@@ -22,7 +22,7 @@ import { reachRefusal } from '../../projects/isolation.ts'; // AF-026
 import { chatIfAny, clip, defineTool, internal, parseWhen, resolveChat } from './util.ts';
 import { canReadTask } from '../../tasks/access.ts';
 import { namedMembers } from './chat-joins.ts';
-import { nextWords, renderTask, taskLine } from '../../context/task-text.ts';
+import { isQuest, nextNoteOn, nextNoteWords, nextWords, noteIdsOf, questWords, renderTask, taskLine } from '../../context/task-text.ts';
 import { namesFor } from '../../tasks/next.ts';
 import { nameOf } from '../../tasks/give.ts';
 import { approveNotes, normalizeAskWidget } from '../../tasks/widgets.ts';
@@ -319,7 +319,11 @@ const listTool = defineTool<{ whose?: string; status?: string[]; search?: string
     const tasks = ctx.services.tasks.list(filter);
     const names = namesFor(ctx.services, profileZone(ctx.services));
     const now = ctx.services.clock.now();
-    return text(tasks.length ? tasks.map((task) => taskLine(task, names, now, { owner: true, mine: ctx.agent.id })).join('\n') : 'No tasks.');
+    const line = (task: TaskView): string => {
+      const quest = questWords(ctx.services, task, ctx.agent.id, names, now); // #53: checklist and the next note, whoever set it
+      return quest ? `${taskLine(task, names, now, { owner: true, mine: ctx.agent.id })} · ${quest}` : taskLine(task, names, now, { owner: true, mine: ctx.agent.id });
+    };
+    return text(tasks.length ? tasks.map(line).join('\n') : 'No tasks.');
   },
 });
 
@@ -331,8 +335,17 @@ const getTool = defineTool<{ taskId: string }>({
   describe: (args) => internal(`Read task ${args.taskId}`, args.taskId),
   async run(args, ctx) {
     const task = requireTask(ctx, args.taskId);
-    const body = renderTask(ctx.services, task, profileZone(ctx.services), '## Task').split('\n');
-    return text([...body.slice(0, 3), `Owner: ${ownerWords(ctx, task)}`, ...body.slice(3)].join('\n'));
+    const zone = profileZone(ctx.services);
+    const body = renderTask(ctx.services, task, zone, '## Task').split('\n');
+    const lines = [...body.slice(0, 3), `Owner: ${ownerWords(ctx, task)}`, ...body.slice(3)];
+    // #53: the next note on its quest (the task itself, else the open quest it is a step of), whoever set it
+    const parent = task.parentId ? ctx.services.tasks.get(task.parentId) : undefined;
+    const holder = isQuest(task) ? task : parent && canReadTask(ctx.services, ctx.agent.id, parent) && isQuest(parent) ? parent : undefined;
+    if (holder) {
+      const words = nextNoteWords(nextNoteOn(ctx.services, noteIdsOf(holder), ctx.agent.id), ctx.agent.id, namesFor(ctx.services, zone), ctx.services.clock.now());
+      lines.push(`${words.charAt(0).toUpperCase()}${words.slice(1)}${holder.id === task.id ? '' : ` (on ${holder.id})`}.`);
+    }
+    return text(lines.join('\n'));
   },
 });
 

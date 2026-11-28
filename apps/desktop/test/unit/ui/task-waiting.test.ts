@@ -40,3 +40,21 @@ test('state and next look: working only while a run is live; finished work has n
   assert.match(nextLookLine(task({ nextAt: NOW + 3600_000 }), NOW) ?? '', /^Next look: /);
   assert.equal(nextLookLine(task({ status: 'done', nextAt: NOW + 1 }), NOW), undefined);
 });
+
+test('#53: a wait of an earlier day carries its date; today\'s stays the clock; the age and the stuck line', async () => {
+  const { ageOf, sinceText } = await import('../../../src/ui/tasks/waiting.ts');
+  const daysAgo = new Date(2026, 10, 10, 21, 20).getTime();
+  assert.equal(sinceText(SINCE, NOW), AT, 'today: the clock alone');
+  const dated = sinceText(daysAgo, NOW);
+  assert.match(dated, /^\w{3} 10 Nov /, `an earlier day: weekday and date (${dated})`);
+  assert.ok(dated.endsWith(time(daysAgo)));
+  assert.equal(sinceText(SINCE, NOW, false).endsWith(AT), true);
+  assert.notEqual(sinceText(SINCE, NOW, false), AT, 'the age always carries its day');
+  const line = waitingLine(task({ status: 'waiting', waitingOn: { on: 'who', who: 'per_mara', why: 'Freigabe', since: daysAgo } }), names, NOW);
+  assert.equal(line, `Waiting on Mara since ${dated} · Freigabe`);
+  const fresh = ageOf(task({ ledger: { movedAt: NOW - 3600_000 } }), NOW);
+  assert.match(fresh.created, /^Created on \w{3} 13 Nov /);
+  assert.equal(fresh.stuck, undefined, 'it moved an hour ago');
+  const stuck = ageOf(task({ createdAt: daysAgo, ledger: { movedAt: daysAgo } }), NOW);
+  assert.equal(stuck.stuck, `Stuck since ${dated}`);
+});

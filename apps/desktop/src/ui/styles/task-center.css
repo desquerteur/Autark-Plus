@@ -84,3 +84,30 @@
   .task-composer .recipient-chip { max-width: 140px; }
   .quick-post-actions .text-button { font-size: 12px; }
 }
+/* #53 wave A – quest cards: quiet bordered cards between For you (accent) and Your tasks (rows); see style.md "Quests (#53)" */
+.quests { margin: 4px 0 24px; }
+.quest-cards { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.quest-card { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface); }
+.quest-card.selected { background: var(--selected); }
+.quest-card-head { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 0; color: var(--text); text-align: left; }
+.quest-card-head > .owner-badge { flex: none; }
+.quest-card-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.quest-card-state { flex: none; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: 10px; background: var(--hover); color: var(--secondary); font-size: 11px; }
+.quest-card-state.running { color: var(--text); }
+.quest-card-body { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0 34px; min-width: 0; }
+.quest-card-check { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.quest-card-count { flex: none; color: var(--secondary); font-size: 12px; }
+.quest-card-bar { position: relative; flex: 1 1 auto; max-width: 160px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--field); }
+.quest-card-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--text); }
+.quest-card-next { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; width: 100%; min-width: 0; padding: 2px 0; color: var(--text); font-size: 13px; text-align: left; }
+.quest-card-next:hover .quest-card-next-text { text-decoration: underline; text-underline-offset: 3px; }
+.quest-card-label { flex: none; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.quest-card-next-text { min-width: 0; overflow-wrap: anywhere; }
+.quest-card-next-meta { min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.quest-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.quest-card-meta .late { color: var(--warn); }
+.quest-card-note > .icon { flex: none; }
+@container tasks-view (max-width: 460px) {
+  .quest-card { padding: 10px 12px; }
+  .quest-card-body { margin-left: 0; }
+}

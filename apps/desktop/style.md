@@ -129,3 +129,11 @@ screen's look changes.
 - Mode and critical agreements require Edit, then Yes, change it. Mode hints reserve two lines. Requests remain at the page end.
 - Setup preserves the Plus four-step assistant, replacing old access choices with Trust AI / Secure radio rows and retaining the library tick.
 - Secure status notice and spotlight open Security settings rather than changing access in one click.
+
+## Quests (#53)
+- Work derives quests from top-level tasks with steps; no stored type or new schema.
+- Quiet surface cards between For you and Your tasks: 1px `--line` border, `--r-xl` corners, 12px/14px padding, 10px gaps; selection uses `--selected`.
+- Existing owner badge (24px), 15px semibold ellipsized title, non-shrinking 11px state pill on `--hover`; running state uses `--text`.
+- Checklist uses 12px tabular text and a 4px progress track (`--field`, filled `--text`, maximum 160px wide), matching the existing task progress bar.
+- Next step uses 13px text; owner, dated wait, creation age and next note use 12px `--muted`. Stuck text uses `--warn` and the shared stuck rule.
+- Existing app fonts and bell icon; no new images. Meta text wraps, including long unbroken paths. Below 460px cards use 10px/12px padding and remove the body's 34px indent.

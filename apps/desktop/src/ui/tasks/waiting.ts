@@ -1,14 +1,38 @@
 // The static "waiting on … since" line of a task bubble: who or what the work waits on, since when and why – "Paused
 // by you since …" for work the person stopped (shared isPaused), "Until Mon 14:45" for a wait with an end – the
 // detail's one sentence of state (stateLine), its planned next look (nextLookLine: people see what the agent sees) and
-// whether the detail offers Resume.
-// Owns: that text and the Resume rule (unit-tested in test/unit/ui/task-waiting.test.ts).
+// whether the detail offers Resume, and the work's age ("Created on …", "Stuck since …") for the quest cards (#53).
+// A wait of an earlier day carries its date ("since Thu 26 Nov 21:20"); today's stays "21:20".
+// Owns: those texts and the Resume rule (unit-tested in test/unit/ui/task-waiting.test.ts).
 // Never: imports the store, rpc or the DOM – names come in from the caller.
 
-import { isPaused, type TaskView } from '../../shared/model/tasks.ts';
-import { listTime, plainPreview, time } from '../lib/format.ts';
+import { stuckOf } from '../../shared/model/task-stuck.ts';
+import { isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { dayMonth, listTime, locale, plainPreview, time } from '../lib/format.ts';
 
 type Waiting = Pick<TaskView, 'status' | 'waitingOn'>;
+
+const weekdayFmt = new Intl.DateTimeFormat(locale, { weekday: 'short' });
+
+function sameDay(a: number, b: number): boolean {
+  const x = new Date(a);
+  const y = new Date(b);
+  return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
+}
+
+/** A moment with its day: "Thu 26 Nov 21:20" (the agents' tasks.list form); "21:20" alone only today, when `today` allows it. */
+export function sinceText(ms: number, now: number, today = true): string {
+  return today && sameDay(ms, now) ? time(ms) : `${weekdayFmt.format(ms)} ${dayMonth(ms)} ${time(ms)}`;
+}
+
+/**
+ * The work's age (#53, upstream 2a09bdce): "Created on Thu 26 Nov 21:20" always; "Stuck since …" only while the one
+ * stuck rule (shared/model/task-stuck.ts) calls it stuck.
+ */
+export function ageOf(task: Pick<Task, 'assigneeKind' | 'status' | 'waitingOn' | 'ledger' | 'dueAt' | 'createdAt' | 'startedAt'>, now: number): { created: string; stuck?: string } {
+  const stuck = stuckOf(task, now);
+  return { created: `Created on ${sinceText(task.createdAt, now, false)}`, stuck: stuck ? `Stuck since ${sinceText(stuck.since, now, false)}` : undefined };
+}
 
 /** "10:14" today, else the list's day with the time ("Mon 10:14", "12.10 10:14"), so an older time never reads as today's. */
 function at(ms: number, now: number): string {
@@ -25,13 +49,15 @@ function whoOf(task: Waiting, nameOf: (id: string) => string): string {
   return '';
 }
 
+/** "Waiting on Mara since 10:14 · why"; a wait of an earlier day with its date ("since Thu 26 Nov 21:20"). */
 export function waitingLine(task: Waiting, nameOf: (id: string) => string, now = Date.now()): string | null {
   if (task.status !== 'waiting' || !task.waitingOn) return null;
   const wait = task.waitingOn;
-  if (isPaused(task)) return `Paused by ${whoOf(task, nameOf)} since ${time(wait.since)}`;
+  const since = sinceText(wait.since, now);
+  if (isPaused(task)) return `Paused by ${whoOf(task, nameOf)} since ${since}`;
   const who = whoOf(task, nameOf);
   const head = who ? `Waiting on ${who}` : wait.until !== undefined ? `Until ${at(wait.until, now)}` : 'Waiting';
-  return `${head} since ${time(wait.since)} · ${plainPreview(wait.why, 90)}`;
+  return `${head} since ${since} · ${plainPreview(wait.why, 90)}`;
 }
 
 type Stated = Waiting & Pick<TaskView, 'assigneeKind' | 'assigneeId' | 'running' | 'completedAt' | 'updatedAt'>;

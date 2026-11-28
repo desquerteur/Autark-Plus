@@ -4,16 +4,18 @@
 // plans it), who gave it, what it is part of (the parent's id first), done-when, notes (whole – they are bounded where
 // they are written), files with their place, the plan with ✓, facts, its pieces with owner and state, and the result.
 // Times in the live part's one absolute form (time.ts dueText).
+// #53: a quest's line adds its checklist and next note (questWords).
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
 // Never: claims verification the task row does not record, or counts turns.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Schedule, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { dueText } from './time.ts';
 import { attachmentLines } from './render.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/next.ts';
+import { canReadTask } from '../tasks/access.ts';
 
 const MAX_PIECES = 12;
 const MAX_FACTS = 8;
@@ -118,4 +120,51 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
 export function currentTaskSection(services: RuntimeServices, taskId: string, zone: string): string {
   const task = services.tasks.get(taskId);
   return task ? renderTask(services, task, zone) : '';
+}
+
+// ---------------------------------------------------------------- quests (#53 wave A, upstream 32b0f9c4)
+// A quest is open top-level work with steps (derived from parent_id, never stored). Its line in tasks.list carries the
+// checklist and the next note on it – the soonest running reminder about the quest or any of its steps, whoever set it
+// (Schedules stay the only source of reminders); another's note is marked with its name.
+
+/** Open top-level work with at least one step that is not dropped. */
+export function isQuest(task: Pick<TaskView, 'parentId' | 'status' | 'steps'>): boolean {
+  return !task.parentId && !isFinished(task.status) && (task.steps ?? []).some((step) => step.status !== 'dropped');
+}
+
+/** The ids a quest's next note may be about: the quest and every step in it. */
+export const noteIdsOf = (quest: Pick<TaskView, 'id' | 'steps'>): string[] => [quest.id, ...(quest.steps ?? []).map((step) => step.id)];
+
+/** A quest's next note: when it fires and whose it is. */
+export interface NextNote { at: number; ownerId: string }
+
+/** The soonest running reminder about any of `ids`, whoever set it; undefined when none runs. */
+export function nextNoteOn(services: Partial<Pick<RuntimeServices, 'scheduler' | 'tasks'>>, ids: readonly string[], reader?: string): NextNote | undefined {
+  let next: NextNote | undefined;
+  for (const id of new Set(ids)) {
+    if (reader) {
+      const task = services.tasks?.get(id);
+      if (!task || !canReadTask(services, reader, task)) continue;
+    }
+    let found: Schedule[] = [];
+    try { found = services.scheduler?.list({ taskId: id }) ?? []; } catch { found = []; }
+    for (const schedule of found) {
+      if (schedule.kind !== 'reminder' || schedule.taskId !== id || !schedule.active || schedule.nextAt === undefined) continue;
+      if (!next || schedule.nextAt < next.at) next = { at: schedule.nextAt, ownerId: schedule.ownerId };
+    }
+  }
+  return next;
+}
+
+/** "next note Fri 27 Nov 15:14", "(Ida's)" after it when the note is another's; "no next note". */
+export function nextNoteWords(note: NextNote | undefined, me: string, names: NoteNames, now: number): string {
+  if (!note) return 'no next note';
+  return `next note ${dueText(note.at, names.zone, now)}${note.ownerId === me ? '' : ` (${names.nameOf(note.ownerId)}'s)`}`;
+}
+
+/** A quest's addition to its list line: "checklist 2/5 · next note …"; '' for anything that is no quest. */
+export function questWords(services: Partial<Pick<RuntimeServices, 'scheduler' | 'tasks'>>, task: TaskView, me: string, names: NoteNames, now: number): string {
+  if (!isQuest(task)) return '';
+  const kept = task.steps.filter((step) => step.status !== 'dropped');
+  return `checklist ${kept.filter((step) => step.status === 'done').length}/${kept.length} · ${nextNoteWords(nextNoteOn(services, noteIdsOf(task), me), me, names, now)}`;
 }

@@ -9,6 +9,8 @@
 // (#/tasks?owner=<id|team>, O5) shows one owner's open work as slim rows, and the search finds every task (B-080: one
 // tasks.list search per query change – finished ones and steps too, slim rows under the open matches found here, which
 // stay: they also match a chat's name and a word part) and report line. B-080: the report holds every line of its window; WorkReport shows REPORT_MAX until "Show all".
+// #53 wave A: under For you the quest cards (QuestCards.tsx) – open top-level work with steps, also narrowed to an owner
+// and the search; a quest shown there is no row of Your tasks or the slim rows.
 // Older #/tasks/<filter> links open this plain view. Every card and row has the task menu on right click / long press.
 // On a computer the composer sits in a band above the list (the list scrolls under it), so a task's detail – lying
 // over the list below the band – never covers it.
@@ -41,6 +43,9 @@ import { TaskDetail } from './TaskDetail.tsx';
 import { ForYouCards, SlimRows, WorkReport, YourTasks } from './WorkRegions.tsx';
 import { doneTasks, ensureDone } from './done-store.ts';
 import { closeTask, selectTask, useWorkClock } from './jump.ts';
+import { QuestCards } from './QuestCards.tsx';
+import { questCards } from './quest-model.ts';
+import { ensureSchedules, schedules } from './schedules.ts';
 
 /** The local search – one state for the computer's header and the phone's top row. */
 const workSearch = signal({ open: false, query: '' });
@@ -149,15 +154,19 @@ export function TasksView() {
   const hits = useSearchHits(query, owner);
   const cards = owner ? [] : forYou(tasks.value, query, scope);
   const lines = owner ? [] : report(doneTasks.value, now, { scope, query, max: Number.POSITIVE_INFINITY });
-  const mine = owner ? [] : yourTasks(tasks.value, doneTasks.value, now, { activeIds: activeTaskIds(), skip: new Set(cards.map((card) => card.id)), query, inMyChat });
-  const shown = new Set([...cards.map((card) => card.id), ...mine.map((entry) => entry.task.id)]);
+  useEffect(() => { ensureSchedules(); }, []); // the quest cards' next note (#53)
+  const quests = questCards(tasks.value, schedules.value, { query, owner, scope, skip: new Set(cards.map((card) => card.id)) });
+  const questIds = quests.map((card) => card.quest.id);
+  const mine = owner ? [] : yourTasks(tasks.value, doneTasks.value, now, { activeIds: activeTaskIds(), skip: new Set([...cards.map((card) => card.id), ...questIds]), query, inMyChat });
+  const shown = new Set([...cards.map((card) => card.id), ...questIds, ...mine.map((entry) => entry.task.id)]);
   const local = owner ? ownerWork(tasks.value, owner, query, scope) : matchingWork(tasks.value, query, scope);
   const rows = searchRows(local, hits, tasks.value, shown, scope); // B-080: the open matches stay, the answer's other hits join under them
-  const empty = !cards.length && !rows.length && !lines.length && !mine.length;
+  const empty = !cards.length && !quests.length && !rows.length && !lines.length && !mine.length;
   const retry = <button type="button" class="text-button inline" onClick={done.retry}>Retry</button>;
   const body = (
     <>
       <ForYouCards list={cards} selected={selected} onSelect={select} />
+      <QuestCards list={quests} selected={selected} now={now} onSelect={select} />
       <YourTasks list={mine} selected={selected} now={now} onSelect={select} />
       <SlimRows list={rows} selected={selected} onSelect={select} label={owner ? `${ownerChipLabel(owner, agentName)}'s work` : 'Matching work'} />
       <WorkReport lines={lines} now={now} onSelect={select} />
