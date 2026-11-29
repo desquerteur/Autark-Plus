@@ -144,6 +144,46 @@ jobs:
           done
           [[ "$RUNNER_OS" != Windows ]] || grep -qx 'path: autark-windows-x64.exe' dist/latest.yml || { echo 'latest.yml does not point at autark-windows-x64.exe'; exit 1; }
           ls -la "${expected[@]}" dist/*.yml
+      # 28.11.2026 (upstream ee1e4bec/c5477af2): the native release check starts the packaged x64 Linux app – runtime with
+      # the fake engine, a demo chat, the sandboxed first-run window and an OS keyring (not basic_text) – on this disposable
+      # runner, as upstream's release-from-compiled.yml does. Mandatory (no continue-on-error, #88): a failed check stops
+      # the release. The result and any failure diagnostics go to the run's artifacts, never into the release.
+      - name: Install the desktop secret service on the disposable CI host
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-1-0 libsecret-tools
+      - name: Configure the normal Chromium sandbox on the disposable Linux host
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root:root dist/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
+      - name: Verify the packaged runtime and desktop on Linux
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
+            export XDG_CURRENT_DESKTOP=GNOME
+            export GNOME_KEYRING_CONTROL=$(mktemp -d)
+            rm -rf "$HOME/.local/share/keyrings"
+            mkdir -p "$HOME/.local/share/keyrings" && printf login > "$HOME/.local/share/keyrings/default"
+            task_ci_keyring_password=$(openssl rand -hex 32)
+            printf "%s" "$task_ci_keyring_password" | gnome-keyring-daemon --daemonize --unlock --components=secrets --control-directory="$GNOME_KEYRING_CONTROL"
+            unset task_ci_keyring_password
+            # #88: a real Secret Service roundtrip (store, read back, clear), not only a store.
+            probe=$(openssl rand -hex 16)
+            printf "%s" "$probe" | timeout 20 secret-tool store --label=Workforce-CI-Check app workforce-release-ci
+            test "$(timeout 20 secret-tool lookup app workforce-release-ci)" = "$probe"
+            timeout 20 secret-tool clear app workforce-release-ci
+            if timeout 20 secret-tool lookup app workforce-release-ci >/dev/null; then echo "keyring item survived clear"; exit 1; fi
+            node scripts/native-release-check.cjs
+          '
+      - name: Keep the native check results with the run
+        if: runner.os == 'Linux' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-release-check-linux
+          path: apps/desktop/test-results/native-*
+          if-no-files-found: ignore
       - name: Attach the packages to the release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -65,6 +65,11 @@ Den Fortschritt siehst du im Fork unter **Actions → Build desktop packages**. 
 wird erst veröffentlicht, wenn **alle drei** (Windows, Mac, Linux) gebaut sind. Scheitert eine Plattform, bleibt es ein
 Entwurf.
 
+Der Linux-Job startet danach die gepackte x64-App einmal zur Probe (`apps/desktop/scripts/native-release-check.cjs`:
+Runtime mit Demo-Engine, ein Demo-Chat, das Startfenster mit Sandbox, Schlüsselbund statt Klartext). Das Ergebnis liegt
+im Lauf unter **Artifacts → native-release-check-linux**, nicht im Release. Der Check ist Pflicht: schlägt er fehl
+(auch der Schlüsselbund-Test: speichern, zurücklesen, löschen), bleibt das Release ein Entwurf.
+
 ### Eine Plattform neu bauen
 
 Ist eine Plattform gescheitert oder willst du sie neu bauen: im Fork unter *Actions → Build desktop packages → Run

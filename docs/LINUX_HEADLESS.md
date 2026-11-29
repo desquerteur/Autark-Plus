@@ -79,7 +79,7 @@ Pair a phone or browser (works once, for 10 minutes):
 
 - **Browser:** open the link; that browser then has full access.
 - **Phone app:** type the code into the installed Autark app.
-- Link and code work **once** and for **10 minutes**. A new one: `autark-headless pair`.
+- Link and code work **once** and for **10 minutes**. A new one: `autark-headless pair` – it prints the new link and code on the Autark console (the terminal it runs in, or `journalctl -u autark -n 20` for the service), never to the command itself: a pairing link is the person's own step, so a script or agent that can run `pair` still cannot pair.
 - With `--bind localhost`, only a browser on the same computer can open the link (`http://localhost:47811/#pair=...`); a phone connects through the
   Autark app and the meeting server (Remote ID), or switch to `lan` / `tailscale`.
 
@@ -125,7 +125,7 @@ under `releases/`; to go back use `--version v0.3.7`. The desktop app's automati
 ```bash
 ./autark-linux-x64.AppImage --headless                  # data in ~/.local/share/autark
 ./autark-linux-x64.AppImage --headless --bind lan --data /path/to/data
-./autark-linux-x64.AppImage --headless pair             # new code for the running Autark
+./autark-linux-x64.AppImage --headless pair             # new code for the running Autark (shown on its console/journal)
 ```
 
 If this fails on a server (sandbox error, missing libraries), extract the AppImage (no FUSE needed) and start the runtime directly:
