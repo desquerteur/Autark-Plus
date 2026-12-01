@@ -86,6 +86,7 @@ export class HttpServer {
       rpc: deps.rpc,
       authenticate: (token, loopback, secure) => this.authenticate(token, loopback, secure),
       revoked: (token) => this.deps.pwa.revoked?.(token) === true || this.personRevoked(token),
+      known: (token) => tokensEqual(token, this.deps.launchToken) || this.isPersonToken(token), // 19.11.2026 (D5, Plus #44): a phone token this PC never issued closes 4404 – 'not known here yet', never the pairing screen
       external: this.external,
       agent: (token) => actingAgent(deps.services(), token), // AF-001: an agent's wf writes as that agent
       // B-085: an agent's own wf (Hello `agent`) opens only for an agent that exists and is not archived.
@@ -368,6 +369,7 @@ export class HttpServer {
    */
   private authenticate(token: string | undefined, loopback: boolean, secure: boolean): ClientScope | undefined {
     if (!token) return undefined;
+    if (this.isPersonToken(token)) return loopback ? { kind: 'owner', person: true } : undefined;
     if (tokensEqual(token, this.deps.launchToken)) return loopback ? { kind: 'owner' } : undefined;
     try {
       const scope = this.deps.pwa.authenticate(token);
@@ -398,6 +400,11 @@ export class HttpServer {
       this.log().error('bearer token check failed', { error: errorText(error) });
     }
     return undefined;
+  }
+
+  /** The in-memory person token (absent: this runtime has none – the Electron window and main use their own ports). */
+  private isPersonToken(token: string): boolean {
+    return Boolean(this.deps.personToken) && tokensEqual(token, this.deps.personToken!);
   }
 
   /** F-52: a refused token of a removed person or device of a person (closed with 4403). */

@@ -103,8 +103,8 @@ export function noteFound(item: KnowledgeItem, now: number, score: number, why: 
 
 export async function noteCandidates(services: RuntimeServices, caller: FindCaller, g: Gather): Promise<Found[]> {
   if (!g.kinds.has('note')) return [];
-  // The whole tree unless the caller named folders: code names no part of memory for it (owner's rule (f)).
-  const hits = await services.knowledge.search({ text: g.query, folders: g.folders?.length ? g.folders : [''], conversationId: caller.conversationId, kinds: NOTE_KINDS, limit: g.limit });
+  // Keep Plus's shared whole-tree reach, with authenticated caller isolation before search/ranking.
+  const hits = await services.knowledge.search({ text: g.query, readerAgentId: caller.agent?.id, folders: g.folders?.length ? g.folders : [''], conversationId: caller.conversationId, kinds: NOTE_KINDS, limit: g.limit });
   const now = services.clock.now();
   const zone = profileZone(services);
   return hits.flatMap((hit) => {

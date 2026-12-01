@@ -26,6 +26,7 @@ public final class UseStateTest {
         personPauseHolds();
         agreedOpensTheJob();
         refusalsAreFacts();
+        finishedEndsTheSession();
         System.out.println("UseStateTest: " + assertions + " assertions passed");
     }
 
@@ -197,4 +198,25 @@ public final class UseStateTest {
         check(code(many.step("first", 1_000)).equals("ended"), "the oldest of ENDED_KEPT ended jobs is still refused");
     }
 
+
+    // Owner 19.11.2026 (upstream 0.3.18 op 'done'): the PC's run is over – its session ends, the person's Pause and ✕ stay.
+    private static void finishedEndsTheSession() {
+        UseState s = new UseState();
+        check(code(s.step(null, 1_000)).equals("run"), "an older PC's step runs");
+        check(s.end(), "the person's ✕ ends the job-less session");
+        check(code(s.step(null, 2_000)).equals("ended"), "within the session it stays ended");
+        s.finished(null);
+        check(code(s.step(null, 3_000)).equals("run"), "after done the next job-less step is a new job");
+        UseState k = new UseState();
+        check(code(k.step("run_a", 1_000)).equals("run"), "a job's step runs");
+        check(k.end(), "✕ for run_a");
+        k.finished("run_a");
+        check(code(k.step("run_a", 2_000)).equals("ended"), "done never lifts the person's ✕ of that job");
+        UseState p = new UseState();
+        check(code(p.step("run_b", 1_000)).equals("run"), "run_b runs");
+        check(p.pause(), "the person's Pause");
+        p.finished("run_other");
+        p.finished("run_b");
+        check(code(p.step("run_c", 2_000)).equals("paused"), "done keeps the person's Pause");
+    }
 }

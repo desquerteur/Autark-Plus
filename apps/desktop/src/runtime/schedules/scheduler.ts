@@ -273,6 +273,7 @@ export class SchedulerImpl implements Scheduler {
     if (!taken) return; // another process (or a re-entrant tick) fired this occurrence
     const history: ScheduleRun[] = occurrences.length ? [] : [{ at: occurrence, firedAt: now, outcome: 'skipped', note: 'Missed while the app was not running' }]; // catch-up "skip"
     for (const at of occurrences) {
+      if (this.posted(schedule, at)) { history.push({ at, firedAt: now, outcome: 'skipped', note: 'Already posted by another PC' }); continue; } // 24.11.2026 (upstream 0.3.20)
       const result = this.execute(schedule, at);
       history.push(result.run);
       if (!result.more) break;
@@ -282,6 +283,20 @@ export class SchedulerImpl implements Scheduler {
       this.repo.save(this.withHistory(updated, history));
       this.s.bus.emit('schedule.upserted', updated);
     }
+  }
+
+  /**
+   * 24.11.2026 (upstream 0.3.20, no main PC): whether the post of this occurrence – or of a later one – is already in the
+   * chat: the PC that fired while this one was away sent it, and the row came here with sync (meta.scheduleId + plannedAt,
+   * fire.ts). A PC that comes back and finds its old due time then only moves on.
+   */
+  private posted(schedule: Schedule, occurrence: number): boolean {
+    if (schedule.kind !== 'message' || !schedule.conversationId) return false;
+    try {
+      return this.s.db.get(
+        `SELECT 1 AS hit FROM messages WHERE conversation_id = ? AND json_extract(meta, '$.scheduleId') = ? AND json_extract(meta, '$.plannedAt') >= ? LIMIT 1`,
+        [schedule.conversationId, schedule.id, occurrence]) !== undefined;
+    } catch { return false; }
   }
 
   /** Runs the schedule's effect; `more` is false when the schedule was deactivated. `run` is its history line (#20). */

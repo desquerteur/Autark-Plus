@@ -14,6 +14,7 @@
 // Owns: the code map, the request lifecycle, the per-address limit and the waiters.
 // Never: decides on anything but the owner's answer, or keeps tickets, codes or tokens in plain form.
 
+import { isPersonScope } from '../security/rpc-guard.ts';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { AccessTicket, AccessWait } from '../../shared/api/methods.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
@@ -70,7 +71,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /** Only the owner on this PC (or an in-process caller) admits a person's device. */
 export function mayAdmit(scope: ClientScope | undefined): boolean {
-  return !scope || scope.kind === 'owner';
+  return !scope || (scope.kind === 'owner' && isPersonScope(scope));
 }
 
 export class JoinRequests {

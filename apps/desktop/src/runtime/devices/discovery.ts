@@ -18,6 +18,8 @@ import { networkInterfaces } from 'node:os';
 import { validAddress } from './pair-proof.ts';
 import { chainEnd } from '../remote/code.ts';
 import { remoteIdOf } from '../remote/id.ts';
+import { loopbackOnly } from '../root/test-network.ts';
+export { loopbackOnly } from '../root/test-network.ts';
 
 export const DISCOVERY_PORT = 47813;
 export const DISCOVER_MS = 1500;
@@ -60,14 +62,6 @@ export interface DiscoveryDeps {
 }
 
 const LOOPBACK = /^127(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
-
-/**
- * 18.11.2026 (Windows Firewall asked on the shared screen while window tests ran): a test profile (WORKFORCE_TEST_DATA, set by every window test)
- * never opens a socket beyond this PC – no LAN listener, no broadcast – unless the test says WORKFORCE_TEST_LAN=1 for a real network check.
- */
-export function loopbackOnly(env: Record<string, string | undefined> = process.env): boolean {
-  return Boolean(env.WORKFORCE_TEST_DATA) && env.WORKFORCE_TEST_LAN !== '1';
-}
 
 /** The loopback targets (see the header, or a test profile's own 127.0.0.1), or undefined for normal LAN discovery. */
 export function loopbackTargets(env: Record<string, string | undefined> = process.env): string[] | undefined {

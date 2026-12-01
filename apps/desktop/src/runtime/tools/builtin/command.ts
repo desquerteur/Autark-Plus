@@ -15,17 +15,19 @@
 // Owns: the env checks, the spawn, the collection and the exit text. Never: logs the env or a value.
 
 import { StringDecoder } from 'node:string_decoder';
+import { jobOutputTruncated } from '../../system/shell-job.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
-import { agentTokenEnv } from '../../engines/agent-token.ts'; // AF-001
+import { agentTokenEnv } from '../../engines/agent-token.ts'; // AF-001: preserve Plus signed agent identity
 import { AGENT_TOKEN_ENV } from '../../../shared/api/protocol.ts';
 import { ENV_NAME, MAX_ENV, handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import type { ActionDescription } from '../types.ts';
 import type { ShellSpawn } from './files.ts';
-import { initialTimeoutSeconds, reviewToolTimeout, timeoutDecisionText } from '../timeout.ts';
+import { commandCapNote, initialTimeoutSeconds, MAX_COMMAND_SECONDS, reviewToolTimeout, timeoutDecisionText } from '../timeout.ts';
 
-const MAX_SHELL_OUTPUT = 64 * 1024;
+import { maskKeyShapes } from '../../secrets/redact.ts';
+import { ShellOutput, WITHHELD } from './shell-output.ts';
 
 /** The `env` argument of a command tool. */
 export const ENV_SCHEMA = Object.freeze({
@@ -57,6 +59,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   let review: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let done = false;
+  let spawned: ReturnType<ShellSpawn> | undefined;
   let timedOut = false;
   let finish: (code: number | null) => void = () => {};
   const abort = () => { if (!done) { controller.abort(); finish(null); } };
@@ -64,22 +67,19 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   const decisions: string[] = [];
   let reviews = 0;
   const tool = 'shell.exec';
-  let seconds = initialTimeoutSeconds(tool, input);
-  let out = '';
-  let recent = '';
-  let printed = 0; // B-080 wave 3: characters received so far, and at the last review
+  let seconds = Math.min(initialTimeoutSeconds(tool, input), MAX_COMMAND_SECONDS);
+  const streams = [new ShellOutput(), new ShellOutput()];
+  const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));
+  let printed = 0;
   let looked = 0;
-  let lookedAt = started; // B-080 wave 3 review: when that was – the seconds and the characters cover the same span
-  // Keep enough overlap to mask a secret spanning chunks, including its encoded forms, before taking the visible tail.
-  const overlap = Math.max(MAX_SHELL_OUTPUT, ...Object.values(extra).map((value) => value.length * 12));
-  const take = (text: string) => {
+  let lookedAt = started;
+  const take = (index: number, text: string) => {
     printed += text.length;
-    if (out.length < MAX_SHELL_OUTPUT) out += text;
-    recent = (recent + text).slice(-(overlap + 6000));
+    streams[index].append(text); // bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (shell-output.ts)
   };
-  // B-080 wave 3: each stream decodes UTF-8 on its own across reads – a letter split between two reads stays whole.
+  // Separate pipes: interleaved stderr must not split a match in stdout (or vice versa).
   const decoders = [new StringDecoder('utf8'), new StringDecoder('utf8')];
-  const collect = (decoder: StringDecoder) => (chunk: Buffer | string) => take(typeof chunk === 'string' ? chunk : decoder.write(chunk));
+  const collect = (index: number) => (chunk: Buffer | string) => take(index, typeof chunk === 'string' ? chunk : decoders[index].write(chunk));
   try {
     const code = await new Promise<number | null>((resolve, reject) => {
       finish = (exitCode) => {
@@ -90,21 +90,24 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
       };
       const data = ctx.services.paths?.data;
       const agent = ctx.fromPc ? undefined : ctx.agent?.id; // B-085: a linked PC's agent is no agent of this runtime
-      // AF-001: the agent's signed wf identity too, so `wf send` in the command writes as this agent (engines/agent-token.ts);
-      // a token this runtime inherited (it was started from an agent's shell) is never passed on: a stand-in gets none.
       const base: NodeJS.ProcessEnv = data ? agentEnv(data, { agent }) : asAgent(process.env, agent);
       for (const key of Object.keys(base)) if (key.toUpperCase() === AGENT_TOKEN_ENV) delete base[key];
       const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, env: { ...base, ...(agent ? agentTokenEnv(ctx.services, agent) : {}), ...extra } });
-      child.stdout?.on('data', collect(decoders[0]));
-      child.stderr?.on('data', collect(decoders[1]));
-      child.on('error', (error) => { if (controller.signal.aborted) finish(null); else { done = true; review?.abort(); reject(error); } });
+      spawned = child;
+      child.stdout?.on('data', collect(0));
+      child.stderr?.on('data', collect(1));
+      child.stdout?.on('error', abort);
+      child.stderr?.on('error', abort);
+      child.on('error', () => { if (controller.signal.aborted) finish(null); else { done = true; review?.abort(); reject(new Error('Could not run the command.')); } });
       child.on('close', finish);
       const timeout = async () => {
         if (done || ctx.signal.aborted) return;
+        const now = Date.now();
+        // Total limit first: no review can extend a call past it (feedback 0B998EAF – 'wait 15 s' answered for 17,329 s).
+        if (now - started >= MAX_COMMAND_SECONDS * 1000) { timedOut = true; decisions.push(commandCapNote((now - started) / 1000)); ctx.status('Command ended at its total limit'); abort(); return; }
         review = new AbortController();
         ctx.status('Reviewing command timeout');
-        const now = Date.now();
-        const observation = { tool, args: { command: input.command, cwd: input.cwd }, elapsedSeconds: Math.round((now - started) / 1000), timeoutSeconds: seconds, output: mask(recent).slice(-6000), newOutputChars: printed - looked, secondsSinceLastLook: Math.round((now - lookedAt) / 1000) };
+        const observation = { tool, args: { command: '[command arguments withheld during execution]' }, elapsedSeconds: Math.round((now - started) / 1000), timeoutSeconds: seconds, output: '', newOutputChars: printed - looked, secondsSinceLastLook: Math.round((now - lookedAt) / 1000) };
         looked = printed;
         lookedAt = now;
         const decision = await reviewToolTimeout(ctx, observation, review.signal);
@@ -113,18 +116,21 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
         reviews++;
         if (decisions.length > 20) decisions.shift();
         ctx.status(decisions.at(-1)!.slice(0, 140));
-        if (decision.action === 'wait') { seconds = decision.seconds!; timer = setTimeout(() => { void timeout(); }, seconds * 1000); }
+        if (decision.action === 'wait') { seconds = Math.max(1, Math.min(decision.seconds!, Math.ceil((started + MAX_COMMAND_SECONDS * 1000 - Date.now()) / 1000))); timer = setTimeout(() => { void timeout(); }, seconds * 1000); }
         else { timedOut = true; abort(); }
       };
       ctx.signal.addEventListener('abort', abort, { once: true });
       if (ctx.signal.aborted) abort();
       else timer = setTimeout(() => { void timeout(); }, seconds * 1000);
     });
-    for (const decoder of decoders) take(decoder.end()); // an incomplete letter left at the end
-    const seen = mask(out); // before the cap: a value cut in half would no longer be recognised
-    const body = seen.length >= MAX_SHELL_OUTPUT ? `${seen.slice(0, MAX_SHELL_OUTPUT)}\n… [output capped]` : seen;
+    decoders.forEach((decoder, index) => take(index, decoder.end()));
+    const completed = code !== null && !controller.signal.aborted && (!spawned || !jobOutputTruncated(spawned));
+    const parts = streams.map((stream) => stream.safe(completed, redact));
+    const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
     const earlier = reviews > decisions.length ? [`${reviews - decisions.length} earlier timeout decisions are recorded in the run journal.`] : [];
-    return { content: [{ type: 'text', text: ctx.services.secrets.redact(mask([...earlier, ...decisions, `exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}`].join('\n'))) }], isError: timedOut || code !== 0 };
+    return { content: [{ type: 'text', text: [...earlier, ...decisions, `exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}`].join('\n') }], isError: timedOut || code !== 0 };
+  } catch {
+    return { content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };
   } finally {
     clearTimeout(timer);
     review?.abort();

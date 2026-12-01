@@ -31,6 +31,8 @@
 // made in another company is adopted at the next detect (adoption.ts), remove drops only this company's row, a sign-out
 // signs the login out for all of them (the mark is the home's, so another company's check does not report it as
 // unexpected); the homes of before move there once at the start (bridge/logins-1611.ts).
+// Upstream 0.3.18 (21.11.2026): one login, one plan – two rows of the same login merge into one on this PC (twins.ts), at the
+// start and on every account change.
 // Owns: the accounts table (via AccountRepo) and account.upserted / account.removed / usage.updated.
 // Never: reads provider tokens itself (cli-homes.ts and logins.ts copy login files), stores key values (SecretService does),
 // deletes a plan's home, or rotates mid-turn.
@@ -56,6 +58,7 @@ import { ProviderFile } from './provider-file.ts';
 import { Adoption, CLI_PROVIDERS } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
 import { CliHomes, signedOut } from './cli-homes.ts';
+import { homeLogin, twinMerges } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
 import { Resets } from './resets.ts';
 import { testEndpoint, type EndpointTestInput } from './endpoint-test.ts';
@@ -94,6 +97,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly signingOut = new Set<string>();
   /** Accounts that took the default home's newer login and wait for the check that reads it: their sign-out reports are stale. */
   private readonly retaking = new Set<string>();
+  private merging = false;
   /** Keeps plan readings current (started by the runtime; explicit calls work without it). */
   readonly monitor: AccountMonitor;
 
@@ -101,7 +105,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.deps = deps;
     this.repo = new AccountRepo(deps.db);
     migrateOldAccounts(deps.db, deps.log); // once: older decision accounts become normal connections (legacy.ts)
-    this.dismissed = new DismissedLogins(deps.db, () => this.now());
+    this.dismissed = new DismissedLogins(deps.db, () => this.now(), deps.settings); // upstream 0.3.20: "Not here" holds on every PC
     this.monitor = new AccountMonitor({ accounts: this, bus: deps.bus, clock: deps.clock, log: deps.log });
     const { data, temp } = deps.paths;
     const cwd = data ? engineCwd({ data }) : temp ?? os.tmpdir(); // never the process cwd, where project config could apply
@@ -139,6 +143,21 @@ export class AccountServiceImpl implements AccountServiceContract {
       deps.bus.on('settings.updated', () => this.file!.sync());
       this.checking = true;
     }
+    this.mergeTwins(); // an installation from before may hold them already
+    deps.bus.on('account.upserted', (account) => { if (account.auth === 'cli' && account.email) this.mergeTwins(); });
+  }
+
+  /** One login, one plan (twins.ts): a twin row goes on this PC only, the kept one runs on the home with the newest login. */
+  private mergeTwins(): void {
+    if (this.merging) return;
+    this.merging = true;
+    try {
+      for (const { keep, home, drop } of twinMerges(this.repo.list(), (account) => homeLogin(account, this.env(), this.deps.homeDir ?? os.homedir()))) {
+        for (const twin of drop) this.forget(twin, keep.id);
+        if (home !== keep.home) this.save({ ...this.require(keep.id), home });
+      }
+    } catch (error) { this.deps.log?.warn('plan twins not merged', { error: String(error) }); }
+    finally { this.merging = false; }
   }
 
   /** The ACP engine's resolver (createEngineRegistry `acp`): the agent an ACP plan account starts; undefined when its CLI is missing. */
@@ -222,7 +241,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) next.priority = Math.round(patch.priority);
     if (patch.credits === true) {
       // a mark elsewhere would book real pay-per-use spend as "plan, no charge"
-      if (!creditsPossible(account)) throw new WorkforceError('bad_request', 'Plan credits come with an Anthropic or OpenAI key.');
+      if (!creditsPossible(account)) throw new WorkforceError('bad_request', 'Plan credits come with an Anthropic, OpenAI or OpenAI-compatible key (a subscription such as Qwen Token Plan).');
       next.credits = true;
     } else if (patch.credits === false) delete next.credits;
     // 17.11.2026: a plan may go on past its limit on the provider's extra usage (billed by the provider) – the person's switch, off by default
@@ -287,11 +306,12 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.forget(account);
   }
 
-  private forget(account: Account): void {
+  /** `twinOf`: the row that stays for this login (mergeTwins) – no linked PC loses its row. */
+  private forget(account: Account, twinOf?: string): void {
     this.resets.forget(account.id);
     this.repo.remove(account.id);
-    for (const key of dismissalKeys(account)) this.dismissed.add(key); // detection must not add it back; "Add again" undoes this
-    this.deps.bus.emit('account.removed', { id: account.id });
+    for (const key of dismissalKeys(account)) this.dismissed.add(key); // detection must not add it back (a twin's login is the kept row's); "Add again" undoes this
+    this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 
   /**
@@ -330,6 +350,9 @@ export class AccountServiceImpl implements AccountServiceContract {
   markUnavailable(id: string, state: 'needs_login' | 'error'): boolean {
     const account = this.repo.get(id);
     if (!account || !account.enabled || account.state === state) return false;
+    // a stopping runtime (quit, update install) records no sign-out: its CLIs fail while the installer replaces files – upstream
+    // 0.3.19 (23.11.2026): a quit that hung for minutes marked all four plans signed out and gave the person sign-in to-dos
+    if (this.disposed) return false;
     if (state === 'needs_login' && this.retaking.has(id)) return false; // the newer login is in place; its check decides
     if (state === 'needs_login' && this.retake(account)) { this.retaking.add(id); void this.monitor.checkNow(id); return false; } // the default home's newer login
     this.save({ ...account, state });

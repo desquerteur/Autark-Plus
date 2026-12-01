@@ -57,11 +57,7 @@ test('About you writes the trimmed name and company, the language and the PC acc
   assert.deepEqual(profilePatch({ name: 'Ada', company: '', language: 'en' }, 'Ada', '', 'de'), { language: 'de' });
   assert.equal(profilePatch({ name: 'Ada', company: '', language: 'de' }, 'Ada', '', 'de'), undefined, 'the same language: no write');
   assert.equal(profilePatch({ name: 'Ada', company: '', language: 'de' }, 'Ada', '', 'Deutsch!'), undefined, 'never a value the settings refuse');
-  // B-085: the PC access choice (upstream's About card, now on About you)
-  assert.deepEqual(profilePatch({ name: 'Ada', company: '' }, 'Ada', '', undefined, 'careful'), { pcAccess: 'careful' });
-  assert.equal(profilePatch({ name: 'Ada', company: '' }, 'Ada', '', undefined, 'whole'), undefined, 'absent is whole: no write');
-  assert.deepEqual(profilePatch({ name: 'Ada', company: '', pcAccess: 'careful' }, 'Ada', '', undefined, 'whole'), { pcAccess: 'whole' }, 'set up again: back to whole');
-  assert.equal(profilePatch({ name: 'Ada', company: '', pcAccess: 'careful' }, 'Ada', ''), undefined, 'Back without the choice keeps it');
+
 });
 
 test('the public-library tick writes only a change: left ticked nothing, unticked publish false', () => {

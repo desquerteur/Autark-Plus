@@ -25,6 +25,8 @@ import { announceStart } from './headless/announce.ts';
 import { EXIT_ALREADY_RUNNING, runningRuntime } from './headless/guard.ts';
 import { headlessOptions } from './headless/options.ts';
 import { pairCommand } from './headless/pair-command.ts';
+import { pairingLines } from './headless/banner.ts';
+import { watchPairRequests } from './headless/pair-request.ts';
 import { qrTerminal } from './pwa/qr.ts';
 
 declare const __APP_VERSION__: string | undefined;
@@ -50,7 +52,7 @@ async function main(): Promise<void> {
   if (argv[0] === 'pair') {
     process.exit(await pairCommand(argv.slice(1), {
       platform: process.platform, env: process.env, home: os.homedir(),
-      print: (line) => console.log(line), error: (line) => console.error(line), now: Date.now, qr: tty ? qrTerminal : undefined,
+      print: (line) => console.log(line), error: (line) => console.error(line), now: Date.now,
     }));
   }
   const headless = argv.includes('--headless');
@@ -108,6 +110,16 @@ async function main(): Promise<void> {
   } catch (error) { // the runtime runs on; only the banner is missing
     console.error(`Autark runs headless on port ${runtime.port}, but the pairing banner failed: ${error instanceof Error ? error.message : error}`);
   }
+  // `pair` (pair-command.ts), also after --no-pair: a new link and code on this console only, never back to the asker
+  watchPairRequests(path.resolve(dataDir), async () => {
+    try {
+      const link = await runtime.network.pwa.link({ loopback: true });
+      const qr = tty ? await qrTerminal(link.url).catch(() => undefined) : undefined;
+      for (const line of ['', 'New pairing, asked for with pair:', ...pairingLines(link, s.clock.now(), qr)]) console.log(line);
+    } catch (error) {
+      console.error(`A new pairing was asked for, but it failed: ${error instanceof Error ? error.message : error}`);
+    }
+  });
 }
 
 main().catch((error) => {

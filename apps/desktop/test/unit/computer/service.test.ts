@@ -13,6 +13,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MemoryLogger } from '../../../src/runtime/system/log.ts';
 import { decodePng, encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { SECRET_LABEL } from '../../../src/shared/secrets/secret-places.ts';
 
 class FakeHelper implements HelperClient {
   calls: Array<{ op: HelperOp; args: Record<string, unknown> }> = [];
@@ -45,7 +46,7 @@ function service(options: { platform?: NodeJS.Platform; host?: Host; services?: 
   const h = (options.host ?? host()) as Host & { idle: number };
   const computer = new ComputerService({
     host: h, supervisor: { spawn: () => { throw new Error('no processes in tests'); } }, resourcesDir: '/r', log: new MemoryLogger(),
-    helper, platform: options.platform ?? 'win32', services: options.services, now: options.now,
+    helper, platform: options.platform ?? 'win32', services: options.services ?? (() => ({ security: { current: () => ({ mode: 'trust' }) } }) as unknown as RuntimeServices), now: options.now,
   });
   return { computer, helper, host: h };
 }
@@ -110,7 +111,7 @@ test('screenshots report geometry; screenshot-pixel clicks are mapped to the scr
   assert.equal(shot.scale, 2.4);
   assert.deepEqual(shot.origin, { x: 1920, y: 0 });
   assert.equal(Buffer.from(shot.data).toString(), 'jpeg-bytes');
-  assert.deepEqual(helper.calls[0].args, { screen: 1, hwnd: undefined, region: undefined, maxEdge: 1600, quality: 70, format: 'jpeg' });
+  assert.deepEqual(helper.calls[0].args, { screen: 1, hwnd: undefined, region: undefined, maxEdge: 1600, quality: 70, format: 'jpeg', secretLabel: SECRET_LABEL.source });
   await computer.click({ x: 800, y: 450, coords: 'screenshot', agentId: 'ag_1', motion: 'instant' });
   assert.deepEqual(helper.calls[1], { op: 'click', args: { x: 1920 + 1921, y: 1081, button: 'left', count: 1 } });
   await assert.rejects(computer.click({ x: 1, y: 1, coords: 'screenshot', agentId: 'ag_other' }), /No screenshot yet/);
@@ -175,7 +176,7 @@ test('preview: this PC as a data URL, a linked PC through DeviceService', async 
   helper.answers.screenshot = () => ({ data: Buffer.from('x').toString('base64'), mime: 'image/jpeg', width: 4, height: 2, x: 0, y: 0, srcWidth: 4 });
   const local = await computer.preview({});
   assert.equal(local.dataUrl, `data:image/jpeg;base64,${Buffer.from('x').toString('base64')}`);
-  assert.equal(helper.calls[0].args.maxEdge, 1280);
+  assert.equal(helper.calls.find((call) => call.op === 'screenshot')!.args.maxEdge, 1280);
   const remote = await computer.preview({ deviceId: 'dev_other', display: 1 });
   assert.deepEqual(deviceCalls, [{ deviceId: 'dev_other', method: 'computer.preview', params: { display: 1 } }]);
   assert.equal(remote.width, 10);

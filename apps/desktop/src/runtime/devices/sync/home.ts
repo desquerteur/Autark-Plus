@@ -51,11 +51,48 @@ export function homeElsewhere(services: Pick<RuntimeServices, 'db' | 'org'>, age
   return links(services.db).some(({ link }) => link.kind === 'ceo') ? home : undefined;
 }
 
-/** Whether this PC fires a schedule: an agent's where the agent runs, the person's on the CEO PC with the smallest id. */
-export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'>, ownerId: string): boolean {
+/**
+ * Whether a wake from another PC (its `origin.source`) says that PC compared the agent's SYSTEM.md standard ('standard') or
+ * a prompt ('system-prompt:…') with its own release: the agent's home PC keeps both itself and wakes nobody for them
+ * (org/standard.ts, context/prompt-updates.ts), so it is never news there. 25.11.2026 (ORENDA 16:31–16:42): a 0.3.9 PC
+ * re-sent "New standard SYSTEM.md" at every link-up; the old guard covered prompts only, never 'standard'.
+ */
+export const ownWake = (source: string | undefined): boolean => source === 'standard' || (source?.startsWith('system-prompt') ?? false);
+
+/** How long one of my PCs is out of reach here before the person's schedules fire on the next one (upstream 0.3.20). */
+export const TAKEOVER_MS = 120_000;
+/** Since when this runtime watches its links (sync/person-fallback.ts, at sync start), by database. */
+const watching = new WeakMap<object, number>();
+
+/** The watch starts at `at`: a PC out of reach since before counts from then (a start before the links are up takes nothing over). */
+export function watchAwayFrom(db: RuntimeServices['db'], at: number): void {
+  watching.set(db, at);
+}
+
+/**
+ * 24.11.2026 (upstream 0.3.20, no main PC): whether `record` – one of my PCs linked here – is out of the person's schedules:
+ * out of reach for TAKEOVER_MS (from the later of its last-seen time and the start of the watch). Without that watch or
+ * without the online view, every PC counts, as before.
+ */
+function gone(services: Partial<Pick<RuntimeServices, 'db' | 'clock' | 'devices'>>, record: DeviceRecord): boolean {
+  const since = services.db ? watching.get(services.db) : undefined;
+  if (since === undefined || !services.clock || !services.devices) return false;
+  try { if (services.devices.online(record.id)) return false; } catch { return false; }
+  return services.clock.now() - Math.max(record.lastSeenAt ?? 0, since) >= TAKEOVER_MS;
+}
+
+/**
+ * Whether this PC fires a schedule: an agent's where the agent runs, the person's on the CEO PC with the smallest id among
+ * those that are not gone (24.11.2026, upstream 0.3.20: a fallback while the smaller PC is out, no fixed main PC; a PC coming
+ * back does not post an occurrence twice – the scheduler finds the post's meta.plannedAt in the synced chat).
+ */
+export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'> & Partial<Pick<RuntimeServices, 'clock' | 'devices'>>, ownerId: string): boolean {
   let agent = false;
   try { agent = Boolean(services.org.get(ownerId)); } catch { agent = false; }
   if (agent) return !homeElsewhere(services, ownerId);
   const self = selfId(services.db);
-  return links(services.db).every(({ record, link }) => link.kind !== 'ceo' || record.id > self);
+  return links(services.db).every(({ record, link }) => link.kind !== 'ceo' || record.id > self || gone(services, record));
 }
+
+/** Whether this authenticated link is one of the person's own PCs. */
+export function isCeoPc(db: RuntimeServices['db'], id: string): boolean { return linkOf(new DevicesRepo(db).get(id))?.kind === 'ceo'; }

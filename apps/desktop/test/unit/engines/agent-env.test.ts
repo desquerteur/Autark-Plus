@@ -14,6 +14,8 @@ import { runCommand } from '../../../src/runtime/tools/builtin/command.ts';
 import { AGENT_ENV } from '../../../src/shared/api/protocol.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup } from './claude-fixture.ts';
+import { agentIdentity } from '../../../src/runtime/security/agent-proof.ts';
+import { openedBefore } from './managed-fixture.ts';
 
 test('asAgent, withShim and agentEnv drop an inherited AUTARK_AGENT and set the given one', () => {
   assert.equal(AGENT_ENV, 'AUTARK_AGENT');
@@ -21,7 +23,7 @@ test('asAgent, withShim and agentEnv drop an inherited AUTARK_AGENT and set the 
   assert.equal(asAgent(inherited, undefined, 'linux').AUTARK_AGENT, undefined);
   assert.equal(asAgent(inherited, 'ag_1', 'linux').AUTARK_AGENT, 'ag_1');
   assert.equal(inherited.AUTARK_AGENT, 'ag_parent', 'the input stays as it was');
-  assert.deepEqual(Object.keys(asAgent({ autark_agent: 'x' }, 'ag_1', 'win32')), ['AUTARK_AGENT'], 'Windows: any spelling is replaced');
+  assert.deepEqual(Object.keys(asAgent({ autark_agent: 'x' }, 'ag_1', 'win32')), ['AUTARK_AGENT', 'AUTARK_AGENT_PROOF'], 'Windows: any spelling is replaced and this runtime issues its proof');
   assert.equal(withShim(inherited, '/data', undefined, 'linux').AUTARK_AGENT, undefined, 'the shared engine env carries none');
   assert.equal(withShim(inherited, '/data', undefined, 'linux', 'ag_2').AUTARK_AGENT, 'ag_2');
   const none = agentEnv('/data', { env: inherited, platform: 'linux', entry: '/nowhere/wf.mjs' });
@@ -34,7 +36,9 @@ test('asAgent, withShim and agentEnv drop an inherited AUTARK_AGENT and set the 
 // pins only the id, so the token is checked for presence and left out of the comparison.
 function withoutToken(set: Record<string, string> | undefined): Record<string, string> | undefined {
   if (!set) return set;
-  const { AUTARK_AGENT_TOKEN: token, ...rest } = set;
+  const { AUTARK_AGENT_TOKEN: token, AUTARK_AGENT_PROOF: proof, ...rest } = set;
+  if (rest.AUTARK_AGENT) assert.equal(proof, agentIdentity(rest.AUTARK_AGENT).AUTARK_AGENT_PROOF, 'the proof belongs to this agent and runtime');
+  else assert.equal(proof, undefined);
   if (rest.AUTARK_AGENT) assert.match(token ?? '', /^wfa1./, 'an agent shell carries its signed identity too');
   return rest;
 }
@@ -62,6 +66,7 @@ test("a Codex thread's shells get its agent's id (start and resume); none withou
   });
   try {
     assert.equal((await engine.run(turnInput({ cwd: '/home/w', agentId: 'ag_ava' }).input)).stop, 'done');
+    openedBefore(engine, 'thr_9'); // 0.3.19: a thread resumes only with provenance – this runtime opened it before
     assert.equal((await engine.run(turnInput({ cwd: '/home/w', agentId: 'ag_bo', session: { ref: 'thr_9', generation: 1 } }).input)).stop, 'done');
     const set = (method: string) => withoutToken(requests.find((r) => r.method === method)?.params.config.shell_environment_policy.set);
     assert.deepEqual(set('thread/start'), { GIT_PAGER: 'cat', AUTARK_AGENT: 'ag_ava' });

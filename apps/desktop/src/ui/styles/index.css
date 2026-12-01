@@ -21,6 +21,7 @@
 @import "./blocks.css";
 @import "./widgets.css";
 @import "./settings.css";
+@import "./security.css"; /* Secure/Trust settings, approvals and scoped access lists */
 @import "./accounts.css"; /* B-044: account rows (limit bars, fixed action slots) and the add dialogs */
 @import "./account-face.css"; /* AF-009: an account's picture – logo, avatar or initials – in the rail and the account rows */
 @import "./calendar-settings.css"; /* Settings › Calendar */

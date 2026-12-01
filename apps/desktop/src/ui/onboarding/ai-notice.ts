@@ -1,35 +1,35 @@
-// Home's "no AI" notice: after the first run while no model can answer (first-run-model.ts noUsableModel), Home's
-// band says "No AI is connected yet – your team can't start." with [Connect] – Settings at its Models group. A status,
-// not an offer: no Dismiss; it goes as soon as a model can answer.
-// B-085: the careful-access notice beside it – after the first run, while settings.profile.pcAccess is 'careful' and
-// this connection may write settings, a quiet info line "The team checks with you before changes outside its
-// folders." with [Give full access] (pc-access.ts setPcAccess); it goes once the access is whole. Lowest priority.
-// Owns: these notices (aiNotice and accessNotice are pure) and their registration (shell/StatusLine.tsx
-// registerShellNotices calls registerAiNotice once per app start). Never: shows the no-AI line away from Home, either
-// line before the snapshots are in or during the first run, or where this connection may not read the accounts (no
-// AI) or write the settings (access).
-
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
-import type { Settings } from '../../shared/model/system.ts';
+// Owns: home notices about missing AI and Secure mode. Never: changes permissions from a notice.
+// Home status notices: no connected AI, or Secure mode with a link to its settings.
+// Never changes security from the notice; the mode confirmation stays in Settings > Security.
+// Upstream 24.11.2026: in Home and chats a quota outage takes the no-AI line's place – one line with the next reset and a route
+// to the existing account picker, never a dismissal or automatic adoption.
+import { effect, signal } from '@preact/signals';
+import { MEDIA_ONLY_PROVIDERS, type Account, type ModelInfo } from '../../shared/model/providers.ts';
+import { isUsableState } from '../../shared/model/plan-roles.ts';
+import { extraUsageAllowed, quotaResetAt } from '../../shared/model/plan-quota.ts';
+import { resetClock } from '../lib/limits.ts';
+import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { accounts, loaded, models, route, settings } from '../lib/store.ts';
-import { toastError } from '../lib/toasts.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice } from '../shell/notices.ts';
 import { noUsableModel } from './first-run-model.ts';
-import { setPcAccess } from './pc-access.ts';
+
 
 export const AI_NOTICE_ID = 'no-ai';
 export const AI_NOTICE_TEXT = "No AI is connected yet – your team can't start.";
-export const ACCESS_NOTICE_ID = 'pc-access';
-export const ACCESS_NOTICE_TEXT = 'The team checks with you before changes outside its folders.';
+export const SECURE_NOTICE_ACTION = 'Security settings';
+export const SECURE_NOTICE_ID = 'secure-mode';
+export const SECURE_NOTICE_TEXT = 'Secure mode: the app asks you before the team goes beyond what you opened.';
 /** Below every other line: a standing choice, never pushing a to-do or a status out of the three shown. */
-export const ACCESS_NOTICE_PRIORITY = 10;
+export const SECURE_NOTICE_PRIORITY = 10;
 
 export interface AiNoticeInput {
   onboarding: Settings['onboarding'] | undefined;
   /** The route is Home. */
   home: boolean;
+  /** An open chat, where a quota hold otherwise only appears on each agent. */
+  chat?: boolean;
   /** The snapshots are loaded (before that the account list is empty, not "nothing connected"). */
   loaded: boolean;
   /** This connection may read the accounts (the owner's window). */
@@ -39,9 +39,15 @@ export interface AiNoticeInput {
 }
 
 /** The band line while no model can answer after the first run, or null. */
-export function aiNotice(input: AiNoticeInput, connect: () => void): Notice | null {
-  if (!input.home || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
-  if (!noUsableModel(input.models, input.accounts)) return null;
+export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now()): Notice | null {
+  if ((!input.home && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
+  const reset = firstQuotaReset(input.accounts, now);
+  if (reset !== undefined) return {
+    id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
+    text: 'Model accounts used up until ' + resetClock(reset, now),
+    actions: [{ label: 'Use another account', run: connect }],
+  };
+  if (!input.home || !noUsableModel(input.models, input.accounts)) return null;
   return {
     id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
     text: AI_NOTICE_TEXT,
@@ -49,37 +55,63 @@ export function aiNotice(input: AiNoticeInput, connect: () => void): Notice | nu
   };
 }
 
-export interface AccessNoticeInput {
-  settings: Pick<Settings, 'onboarding' | 'profile'> | null | undefined;
+/** All signed-in work accounts must have a known account-wide hold. Missing readings do not prove an outage. */
+function firstQuotaReset(accounts: readonly Account[], now: number): number | undefined {
+  let first: number | undefined;
+  for (const account of accounts) {
+    if (!isUsableState(account) || account.provider === 'decision-api' || MEDIA_ONLY_PROVIDERS.includes(account.provider)) continue;
+    const reset = extraUsageAllowed(account) ? undefined : quotaResetAt(account.limits, now);
+    if (reset === undefined) return undefined;
+    first = Math.min(first ?? Infinity, reset);
+  }
+  return first;
+}
+
+export interface SecureNoticeInput {
+  settings: Pick<Settings, 'onboarding' | 'security'> | null | undefined;
   loaded: boolean;
   /** This connection may write the settings. */
   writable: boolean;
 }
 
 /** B-085: the quiet line while the team works carefully after the first run, or null. */
-export function accessNotice(input: AccessNoticeInput, give: () => unknown): Notice | null {
+export function secureNotice(input: SecureNoticeInput, give: () => unknown): Notice | null {
   const s = input.settings;
-  if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || s.profile.pcAccess !== 'careful') return null;
+  if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || securityOf(s).mode !== 'secure') return null;
   return {
-    id: ACCESS_NOTICE_ID, tone: 'info', priority: ACCESS_NOTICE_PRIORITY,
-    text: ACCESS_NOTICE_TEXT,
-    actions: [{ label: 'Give full access', run: give }],
+    id: SECURE_NOTICE_ID, tone: 'info', priority: SECURE_NOTICE_PRIORITY,
+    text: SECURE_NOTICE_TEXT,
+    actions: [{ label: SECURE_NOTICE_ACTION, run: give }],
   };
 }
 
 /** Registers both providers (once per app start); returns the function that removes them. */
 export function registerAiNotice(): () => void {
+  const quotaTick = signal(0);
   const offs = [
-    registerNotice(() => aiNotice({
-      onboarding: settings.value?.onboarding,
-      home: route.value.view === 'home',
-      loaded: loaded.value,
-      readable: can('accounts.list'),
-      models: models.value,
-      accounts: accounts.value,
-    }, () => navigate({ view: 'settings', section: 'models' }))),
-    registerNotice(() => accessNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update') },
-      () => setPcAccess('whole').catch((error) => toastError(error, 'Could not give full access')))), // returned: the action shows busy
+    effect(() => {
+      // Keep the status honest even when no account event arrives exactly as the window ends.
+      void quotaTick.value;
+      const now = Date.now();
+      const reset = firstQuotaReset(accounts.value, now);
+      if (reset === undefined) return;
+      const timer = setTimeout(() => { quotaTick.value++; }, Math.min(2_147_483_647, reset - now));
+      return () => clearTimeout(timer);
+    }),
+    registerNotice(() => {
+      void quotaTick.value;
+      return aiNotice({
+        onboarding: settings.value?.onboarding,
+        home: route.value.view === 'home',
+        chat: route.value.view === 'chat',
+        loaded: loaded.value,
+        readable: can('accounts.list'),
+        models: models.value,
+        accounts: accounts.value,
+      }, () => navigate({ view: 'settings', section: 'models' }));
+    }),
+    registerNotice(() => secureNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update') },
+      () => navigate({ view: 'settings', section: 'security' }))), // returned: the action shows busy
   ];
   return () => { for (const off of offs) off(); };
 }

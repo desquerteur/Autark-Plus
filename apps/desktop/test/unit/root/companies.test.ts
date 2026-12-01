@@ -92,7 +92,7 @@ test('companies.list / companies.open: owner scope; open checks the id and hands
     app: { dataDir: first, companies: { first, dir } },
     openCompany: async (input: unknown) => { asked.push(input); return { ok: true, id: 'company-2' }; },
   };
-  const ctx = (h: unknown) => ({ scope: { kind: 'owner' }, services: { host: h }, extras: {}, topics: new Set(), signal: new AbortController().signal }) as never;
+  const ctx = (h: unknown) => ({ scope: { kind: 'owner', person: true }, services: { host: h }, extras: {}, topics: new Set(), signal: new AbortController().signal }) as never;
   const listed = await list.handler(undefined as never, ctx(host)) as { companies: unknown[] };
   assert.equal(listed.companies.length, 5);
   assert.deepEqual(await open.handler({ create: true } as never, ctx(host)), { ok: true, id: 'company-2' });
@@ -112,7 +112,7 @@ test('16.11.2026 companies.remove / export / import: owner scope; remove names t
   for (const name of ['companies.remove', 'companies.export', 'companies.import']) assert.equal(table.get(name)!.scope, 'owner', name);
   const removed: unknown[] = [];
   const host = { app: { dataDir: first, companies: { first, dir } }, removeCompany: async (input: unknown) => { removed.push(input); return { ok: true }; } };
-  const ctx = (h: unknown) => ({ scope: { kind: 'owner' }, services: { host: h }, extras: {}, topics: new Set(), signal: new AbortController().signal }) as never;
+  const ctx = (h: unknown) => ({ scope: { kind: 'owner', person: true }, services: { host: h }, extras: {}, topics: new Set(), signal: new AbortController().signal }) as never;
   const call = async (method: string, params: unknown, h: unknown = host) => { try { return await table.get(method)!.handler(params as never, ctx(h)); } catch (error) { return (error as WorkforceError).code; } };
   assert.deepEqual(await call('companies.remove', { id: 'company-2' }), { ok: true });
   assert.deepEqual(await call('companies.remove', { id: null }), { ok: true });
@@ -125,4 +125,6 @@ test('16.11.2026 companies.remove / export / import: owner scope; remove names t
   assert.equal(await call('companies.export', { id: 'company-9', dir: path.join(tmp, 'out') }), 'not_found');
   assert.equal(await call('companies.import', { path: 'relative' }), 'bad_request');
   assert.equal(await call('companies.import', { path: path.join(tmp, 'no-export') }), 'unavailable', 'no openCompany on this host');
+  const script = (method: string, params: unknown) => Promise.resolve().then(() => table.get(method)!.handler(params as never, { ...(ctx(host) as object), scope: { kind: 'owner' } } as never)).then(() => 'ok', (error) => (error as WorkforceError).code);
+  assert.equal(await script('companies.export', { dir: path.join(tmp, 'out') }), 'forbidden', 'the readable secrets: a launch-token script never exports a company (security/rpc-map.ts PERSON_ONLY)');
 });

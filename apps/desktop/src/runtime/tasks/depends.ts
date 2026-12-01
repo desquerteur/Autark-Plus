@@ -59,19 +59,29 @@ export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], no
   delete draft.waitingOn;
 }
 
-/** `ended` finished or went: every task that waits on it waits for one less, or is open again (its owner told unless `tell` is false). */
-export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropped' | 'removed', tell = true): void {
+/** `ended` finished or went: release its dependents, except that an owner already told needs no second wake. */
+export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropped' | 'removed', alreadyTold?: string): void {
   const rows = t.s.db.all<{ id: string }>(
     `SELECT id FROM tasks WHERE status IN ('open', 'waiting') AND (depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?))`,
     [`%"${ended.id}"%`, `%"${ended.id}"%`]);
   for (const { id } of rows) {
-    try { stepOn(t, id, ended, how, tell); } catch (error) {
+    try { stepOn(t, id, ended, how, alreadyTold); } catch (error) {
       t.s.log?.warn('a task waiting on another was not released', { taskId: id, after: ended.id, error: String(error) });
     }
   }
 }
 
-function stepOn(t: TaskServiceImpl, id: string, ended: Task, how: 'done' | 'dropped' | 'removed', tellOwner: boolean): void {
+/** A peer's synced completion bypasses finish(); repair only when every predecessor is known and finished. */
+export function recoverDepends(t: TaskServiceImpl, task: Task): void {
+  if (isPaused(task) || !waitsOnTasks(task)) return;
+  const ids = [...new Set([...(task.dependsOn ?? []), ...(task.waitingOn?.ids ?? [])])];
+  const predecessors = ids.map((id) => t.repo.get(id));
+  if (!predecessors.length || !predecessors.every((item) => item && isFinished(item.status))) return;
+  const ended = predecessors.at(-1)!;
+  stepOn(t, task.id, ended, ended.status === 'dropped' ? 'dropped' : 'done');
+}
+
+function stepOn(t: TaskServiceImpl, id: string, ended: Task, how: 'done' | 'dropped' | 'removed', alreadyTold?: string): void {
   const task = t.repo.get(id);
   if (!task || isPaused(task) || !waitsOnTasks(task)) return; // a pause, or a wait on something else, stays
   const left = unfinished(t.repo, [...new Set([...(task.dependsOn ?? []), ...(task.waitingOn!.ids ?? [])])]).filter((item) => item.id !== ended.id);
@@ -88,7 +98,7 @@ function stepOn(t: TaskServiceImpl, id: string, ended: Task, how: 'done' | 'drop
   });
   t.line(opened, { type: 'note', text: `Ready: ${excerpt(opened.title, 60)}`, details: { taskId: id } }, SYSTEM_ID);
   t.emit(opened);
-  if (!tellOwner || opened.assigneeKind !== 'agent' || !opened.assigneeId) return;
+  if (opened.assigneeKind !== 'agent' || !opened.assigneeId || opened.assigneeId === alreadyTold) return;
   const word = how === 'done' ? `done${ended.result?.summary ? `: ${excerpt(ended.result.summary, 400)}` : ''}` : how;
   tell(t.s, opened.assigneeId, { reason: 'child', taskId: id, conversationId: opened.conversationId, note: `"${excerpt(ended.title, 80)}", which my task "${excerpt(opened.title, 80)}" waited on, is ${word}. Nothing else is ahead of it.` });
 }

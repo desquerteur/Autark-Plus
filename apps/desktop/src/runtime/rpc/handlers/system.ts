@@ -47,7 +47,7 @@ const SECURE_DEVICE_SETTINGS: ReadonlySet<string> = new Set(['routing', 'voice',
 /** Preferences that change the PC itself (window close, login item, updates). Owner 12.11.2026: my own securely paired
  * phone reaches all my settings, so a secure 'settings' device changes them too (main applies them on change); a plain-LAN
  * device or a colleague does not. */
-const PC_PREFERENCES: ReadonlySet<string> = new Set(['closeToTray', 'openAtLogin', 'autoDownloadUpdates']);
+const PC_PREFERENCES: ReadonlySet<string> = new Set(['closeToTray', 'openAtLogin', 'autoDownloadUpdates', 'keepPcAwake']);
 const MAX_TOPICS = 256;
 const MAX_DRAFT = 100_000;
 /** The answer to every caller of system.prepareRestart but main's own link – read by the agent whose script called it. */
@@ -56,7 +56,9 @@ export const PREPARE_RESTART_MAIN_ONLY = "system.prepareRestart is the desktop u
 const UI_KV = { ns: 'ui', key: 'lastConversationId' };
 
 /** Remembers the chat the human used last (ui.state → reopen it after a restart). */
-export function rememberConversation(services: RuntimeServices, conversationId: string): void {
+export function rememberConversation(ctx: Pick<HandlerContext, 'services' | 'scope'>, conversationId: string): void {
+  const { services, scope } = ctx;
+  if (scope.kind !== 'device' && !(scope.kind === 'owner' && scope.person === true && !scope.agentId)) return;
   try {
     const kv = new KvRepo(services.db);
     if (kv.get<string>(UI_KV.ns, UI_KV.key) !== conversationId) kv.set(UI_KV.ns, UI_KV.key, conversationId, services.clock.now());
@@ -192,7 +194,7 @@ export function register(table: HandlerTable): void {
     const conversationId = id(o, 'conversationId');
     const draft = text(o, 'text', { max: MAX_DRAFT, allowEmpty: true, multiline: true });
     ctx.services.chats.saveDraft(conversationId, draft, draftAttachments(o.attachments), attachedSecrets(ctx.services, conversationId, o.secrets));
-    rememberConversation(ctx.services, conversationId);
+    rememberConversation(ctx, conversationId);
     return { ok: true };
   }, CHAT);
 

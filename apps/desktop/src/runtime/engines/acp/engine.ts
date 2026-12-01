@@ -17,6 +17,7 @@
 // Never: reads agent home or token files, passes provider API keys to the agent (childEnv strips
 // them) or downloads or installs agents.
 
+import { secureService, type SecurityLookup } from '../codex/native-gate.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
@@ -44,6 +45,7 @@ export interface AcpEngineDeps {
   env?: NodeJS.ProcessEnv;
   readFile?: ReadFile;
   fetch?: FetchFn; // the MCP proxy's forwarder (tests)
+  security?: SecurityLookup;
   cancelGraceMs?: number; // how long a cancel may stay unconfirmed (default 10 s)
 }
 
@@ -223,7 +225,7 @@ export class AcpEngine implements Engine {
     const { stable, volatile } = input.system;
     const context = [fresh && stable && `<my-instructions>\n${stable}\n</my-instructions>`, contextText(volatile)].filter(Boolean).join('\n\n');
     try {
-      return await runAcpTurn({ proc, session, input, context: context || undefined, readFile: this.deps.readFile ?? ((file) => fsp.readFile(file)), resumed: !fresh, cancelGraceMs: this.deps.cancelGraceMs });
+      return await runAcpTurn({ proc, session, input, context: context || undefined, readFile: this.deps.readFile ?? ((file) => fsp.readFile(file)), resumed: !fresh, cancelGraceMs: this.deps.cancelGraceMs, security: input.mcp || input.tools.length ? secureService(this.deps.security) : undefined });
     } finally {
       if (session.proxyKey) this.proxy.bind(session.proxyKey, undefined);
     }

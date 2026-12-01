@@ -37,6 +37,7 @@ import { DevicesRepo, publicDevice, type DeviceRecord } from './repo.ts';
 import { MAX_ADDRESSES, mergeAddresses, openChannel, firstOpen, seenText, type MeshMeeting } from './reach.ts';
 import type { Timers } from '../schedules/scheduler.ts';
 import type { DeviceLoad } from './load.ts';
+import { withLoginsRefused } from './logins-refused.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
 import { FRESH_MS, MeshRetries, TRIGGER_MS, TRIGGER_STEP, pairedWithin, realTimers } from './mesh-retry.ts';
 
@@ -433,7 +434,7 @@ export class DeviceMesh implements DeviceService {
 
   private emit(deviceId: string): void { const record = this.repo.get(deviceId); if (record) this.deps.bus.emit('device.upserted', this.view(record)); }
 
-  private view(record: DeviceRecord): Device { return publicDevice({ ...record, status: this.statusOf(record) }); }
+  private view(record: DeviceRecord): Device { return withLoginsRefused(publicDevice({ ...record, status: this.statusOf(record) })); } // upstream 24.11.2026: a PC that refuses this PC's logins (logins-refused.ts)
 
   private statusOf(record: DeviceRecord): Device['status'] {
     if (record.revokedAt) return 'revoked';

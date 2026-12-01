@@ -1,7 +1,9 @@
 // Client WebSockets on `/ws` (PWA, phone, local CLI, C8 external agents): the
 // first frame must be a Hello within 10 s; its token decides the scope (owner/device, else an
 // external agent's token through `external` – bridges/external-agents.ts, which also judges the
-// transport) or the socket closes with 4401 (4403 for a removed device or external agent);
+// transport) or the socket closes with 4401 (4403 for a removed device or external agent; Sicher-Runde 19.11.2026, Plus #44:
+// 4404 for a phone/browser token this PC does not know at all – `known` says no –, e.g. a PC the company's roster has not
+// reached yet, so the phone tries its next PC and never shows the pairing screen for it);
 // whether the socket's peer is on a secure transport is passed along for device scopes. AF-001: an owner Hello's `agent` may
 // be an identity token (the agent whose wf it is, engines/agent-token.ts): the scope stays owner with that agent's id, a
 // refused token closes 4406. The authenticated
@@ -15,6 +17,7 @@
 // 30 s ping keepalive is http/keepalive.ts, re-exported here).
 // Never: dispatches RPC itself, logs tokens, or keeps a slow client's backlog in RAM.
 
+import { validProof } from '../security/agent-proof.ts';
 import type { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '../../shared/api/protocol.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
@@ -45,6 +48,8 @@ export const CLOSE = {
   badHello: 4400,
   unauthorized: 4401,
   revoked: 4403,
+  /** A phone/browser token this PC does not know (never issued here, nor heard of through the roster). */
+  unknown: 4404,
   agentRefused: 4406, // AF-001: an owner Hello whose `agent` identity this runtime did not issue or whose agent is gone
   helloTimeout: 4408,
   slowConsumer: 4429,
@@ -114,7 +119,7 @@ function adapt(ws: WebSocket, log: () => Logger): RpcConnection & { deliver(text
   };
 }
 
-interface Hello { token: string; client?: string; agent?: string }
+interface Hello { token: string; client?: string; agent?: string; proof?: unknown }
 
 /** Validates the first frame; undefined when it is not a Hello. */
 function parseHello(text: string): Hello | 'protocol' | undefined {
@@ -126,7 +131,7 @@ function parseHello(text: string): Hello | 'protocol' | undefined {
   // B-085: a plain agent id (≤ 128, checked in withAgent); AF-001: or an identity token (base64url parts, ≤ 512)
   if (hello.agent !== undefined && (typeof hello.agent !== 'string' || !/^[\w.:-]{1,512}$/.test(hello.agent))) return undefined;
   if (hello.protocol !== undefined && hello.protocol !== PROTOCOL_VERSION) return 'protocol';
-  return { token: hello.token, client: typeof hello.client === 'string' ? hello.client.slice(0, 20) : undefined, ...(hello.agent ? { agent: hello.agent } : {}) };
+  return { token: hello.token, client: typeof hello.client === 'string' ? hello.client.slice(0, 20) : undefined, ...(hello.agent ? { agent: hello.agent, proof: hello.proof } : {}) };
 }
 
 /** AF-001: Hello `agent` as an identity token this runtime issued (engines/agent-token.ts `wfa1.<id>.<mac>`), not B-085's plain id. */
@@ -138,16 +143,17 @@ const isAgentToken = (agent: string): boolean => agent.startsWith('wfa1.');
  * `token` (actingAgent) instead – one it did not issue, or of an archived agent, is 'refused' (4406). A string is the close reason.
  */
 function withAgent(
-  scope: ClientScope, agent: string | undefined, live: ((agentId: string) => boolean) | undefined, token: ((agent: string) => string | undefined) | undefined,
+  scope: ClientScope, agent: string | undefined, live: ((agentId: string) => boolean) | undefined, token: ((agent: string) => string | undefined) | undefined, proof?: unknown,
 ): ClientScope | 'not-owner' | 'gone' | 'refused' {
   if (!agent) return scope;
-  if (scope.kind !== 'owner' || scope.main) return isAgentToken(agent) ? 'refused' : 'not-owner';
+  if (scope.kind !== 'owner' || scope.main || scope.person) return isAgentToken(agent) ? 'refused' : 'not-owner';
   if (isAgentToken(agent)) {
     let agentId: string | undefined;
     try { agentId = token?.(agent); } catch { agentId = undefined; }
     return agentId ? { ...scope, agentId } : 'refused';
   }
   if (agent.length > 128) return 'not-owner';
+  if (!validProof(agent, proof)) return 'gone';
   if (live && !live(agent)) return 'gone';
   return { ...scope, agentId: agent };
 }
@@ -168,6 +174,11 @@ export interface ClientSocketDeps {
   authenticate(token: string, loopback: boolean, secure: boolean): ClientScope | undefined;
   /** A refused token of a removed device: closed with 4403 (revoked) instead of 4401. */
   revoked?(token: string): boolean;
+  /**
+   * A refused token this PC knows (its launch token from another computer, say): it stays 4401. False for a token it
+   * never issued – a phone/browser Hello (`client: 'pwa'`) then closes with 4404. Absent: every refusal is 4401.
+   */
+  known?(token: string): boolean;
   /** C8: external-agent tokens, tried after `authenticate` refused a token. */
   external?: ExternalSocketAuth;
   /** AF-001: Hello `agent` (an agent's wf, engines/agent-token.ts) → that agent's id; undefined refuses the socket (4406). Owner Hellos only. */
@@ -241,11 +252,14 @@ export class ClientSockets {
       if (!scope) {
         let removed = false;
         try { removed = this.deps.revoked?.(hello.token) === true || this.deps.external?.revoked?.(hello.token) === true; } catch { removed = false; }
-        if (removed) ws.close(CLOSE.revoked, 'revoked'); else ws.close(CLOSE.unauthorized, 'unauthorized');
+        if (removed) { ws.close(CLOSE.revoked, 'revoked'); return; }
+        let unknown = false;
+        try { unknown = hello.client === 'pwa' && this.deps.known?.(hello.token) === false; } catch { unknown = false; }
+        if (unknown) ws.close(CLOSE.unknown, 'unknown here'); else ws.close(CLOSE.unauthorized, 'unauthorized');
         return;
       }
       let agentScope: ReturnType<typeof withAgent>;
-      try { agentScope = withAgent(scope, hello.agent, this.deps.agentLive, this.deps.agent); } catch { agentScope = 'gone'; }
+      try { agentScope = withAgent(scope, hello.agent, this.deps.agentLive, this.deps.agent, hello.proof); } catch { agentScope = 'gone'; }
       if (agentScope === 'not-owner') { ws.close(CLOSE.badHello, 'agent only with the owner token'); return; }
       if (agentScope === 'gone') { ws.close(CLOSE.revoked, 'agent gone'); return; }
       if (agentScope === 'refused') { ws.close(CLOSE.agentRefused, 'agent refused'); return; } // AF-001: never silently the person's

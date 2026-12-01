@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DesktopUpdates, INSTALL_FILE_WATCHDOG_MS } from '../../../src/main/updates-wiring.ts';
-import type { HelperLaunch } from '../../../src/main/updates/install-helper.ts';
+import { type HelperLaunch } from '../../../src/main/updates/install-helper.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { setupBroker, type BrokerSetupDeps } from '../../../src/main/broker-setup.ts';
 import { HostBridgeClient } from '../../../src/runtime/host-electron.ts';
@@ -26,7 +26,10 @@ function installing(platform = 'win32', helper: 'starts' | 'fails' = 'starts') {
   const h = desktopDeps({ platform });
   h.deps.install = {
     pid: 4242, exe: EXE, logs: 'C:\\Users\\me\\AppData\\Roaming\\Autark\\logs', appImage: '/home/me/Autark.AppImage',
-    quit: () => h.order.push('quit'),
+    quit: launch => {
+      assert.equal(launch, launches.at(-1), 'exit is associated with this exact helper attempt');
+      h.order.push('quit');
+    },
     exists: (file) => file === INSTALLER || file === '/home/me/dist/autark.AppImage',
     spawn: (launch, _logs, events) => { launches.push(launch); h.order.push('spawn'); if (helper === 'starts') events.started(); else events.failed(new Error('denied')); },
   };
@@ -65,6 +68,19 @@ test('installFile: an app that does not end after the quit request takes its wor
   dog.fn();
   assert.equal(h.order.filter((entry) => entry === 'start').length, 1, 'a second firing changes nothing');
   h.updates.dispose();
+});
+
+test('installFile: a committed, drained quit cannot resume the runtime while the helper is waiting', async () => {
+  const h = installing();
+  const fns: Array<() => void> = [];
+  h.deps.setTimer = (fn, ms) => { if (ms === INSTALL_FILE_WATCHDOG_MS) fns.push(fn); return 0; };
+  assert.equal(h.updates.commitDrainedQuit(), false, 'without the drain there is no commit');
+  await h.updates.installFile(INSTALLER);
+  assert.equal(h.updates.commitDrainedQuit(), true);
+  assert.equal(fns.length, 1);
+  fns[0]!();
+  assert.equal(h.updates.draining, true);
+  assert.deepEqual(h.order, ['drafts', 'pause', 'stop', 'spawn', 'quit']);
 });
 
 test('installFile: watchdog is armed before an asynchronous helper callback whose quit throws', async () => {

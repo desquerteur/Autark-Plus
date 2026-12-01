@@ -53,6 +53,7 @@ export interface HttpServerDeps {
   staticDir: string;
   /** Owner token of this runtime (desktop main / local CLI). Accepted from loopback only. */
   launchToken: string;
+  personToken?: string;
   /** Where to listen; read again on settings changes (bind host follows settings.pwa.bind). */
   bind: () => { host: string; port: number };
   log?: Logger;

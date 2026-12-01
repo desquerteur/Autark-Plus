@@ -12,6 +12,14 @@
 // the team's mailbox (direct.ts) – the PC is only the way where this page cannot seal it, or when the mailbox refused it.
 // Such a report is not kept on the PC; it waits in this page until the mailbox has it (flushed at start, on every
 // (re)connect and when the device is online again).
+// Upstream e9ae38bb (owner 24.11.2026: after a lost connection to the runtime the dock said "Not sent" and nothing helped;
+// "kein PC hat Vorrang, jeder PC ist gleich"), ported to Plus 27.11.2026: the desktop window never waits for its runtime –
+// while the link is away it seals the report itself and drops it straight into the mailbox like a phone (directRoute); the
+// waiting entries are flushed at start, on every (re)connect, when the device is online again and every FLUSH_EVERY_MS,
+// in every page. The mailbox's document id is the clientId and the runtime's letter of the same report uses it too
+// (runtime/feedback/delivery.ts), so a report that went by both routes is one letter (409 = it is there). Plus keeps the
+// window's runtime route while the link is open: the report stays on the PC (Settings › Feedback, its AF-003 number,
+// Report issue → GitHub) and the runtime adds its own diagnostics there – upstream's feedback.context is not needed.
 // Owns: the outbox entries, the kept draft and their delivery. Never: sends a report without the person's Send/Save, or
 // keeps an entry after the PC holds its report.
 
@@ -35,6 +43,8 @@ import type { RecordedTake } from './recording.ts';
 
 const ENTRY_PREFIX = 'feedback:';
 const DRAFT_KEY = 'feedback-draft';
+/** A report that waits in this page is tried again this often, besides every (re)connect (upstream 24.11.2026). */
+export const FLUSH_EVERY_MS = 60_000;
 /** A report that could not go for a month is no longer worth sending. */
 export const OUTBOX_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** The draft is kept this long after the last change (typing does not write every key). */
@@ -263,6 +273,15 @@ export class FeedbackOutbox {
   }
 }
 
+/**
+ * Which way a Send takes from this page (OutboxDeps.direct): a phone or a browser always seals it itself; the desktop
+ * window (`window`) leaves it to its runtime while that link is open (null: the runtime files it and keeps it on the PC)
+ * and seals it itself when the link is away – it never waits for a runtime (upstream e9ae38bb, Plus route).
+ */
+export function directRoute(window: boolean, linkOpen: () => boolean, send: (entry: OutboxEntry) => Promise<ReportLine | null>): (entry: OutboxEntry) => Promise<ReportLine | null> {
+  return async (entry) => (window && linkOpen() ? null : send(entry));
+}
+
 /** This page's IndexedDB as the store underneath. */
 const pageStorage: KeyValue = {
   get: (key) => idbGet(key),
@@ -282,7 +301,8 @@ export const feedbackOutbox = new FeedbackOutbox({
   kv: typeof indexedDB === 'undefined' ? null : pageStorage,
   create: (params) => rpc.call('feedback.create', params),
   send: (id) => rpc.call('feedback.send', { id }),
-  ...(bridge ? {} : { direct: (entry: OutboxEntry) => sendDirect(entry) }), // the PC window: its own runtime sends (with its diagnostics)
+  // every page can seal itself; the window only while the link to its runtime is away (directRoute)
+  direct: directRoute(Boolean(bridge), online, (entry: OutboxEntry) => sendDirect(entry)),
   upload: async (blob, name) => (await uploadRef(blob, name)).id,
   online,
   now: () => Date.now(),
@@ -323,7 +343,8 @@ export function startFeedbackOutbox(): Promise<void> {
     });
   })();
   rpc.onOpen(() => { void flushFeedback(); });
-  if (typeof window !== 'undefined' && !bridge) window.addEventListener('online', () => { void flushFeedback(); });
-  if (online() || !bridge) void flushFeedback();
+  if (typeof window !== 'undefined') window.addEventListener('online', () => { void flushFeedback(); });
+  if (typeof setInterval === 'function') setInterval(() => { void flushFeedback(); }, FLUSH_EVERY_MS);
+  void flushFeedback();
   return restored;
 }

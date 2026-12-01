@@ -10,6 +10,7 @@
 // employee (another firm's data), runs tools.find / tools.call for one, forwards one on to another PC, or sends values of
 // this company's secrets back.
 
+import { gateForwarded } from '../../security/tool-gate.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { CompanyEntry, CompanyRole, CompanyToolCall } from '../../../shared/model/companies.ts';
@@ -97,6 +98,7 @@ export async function runCompanyTool(services: RuntimeServices, call: CompanyToo
     status: () => undefined,
   };
   services.log.info('company tool call', { from, tool: tool.name, agentId: call.agentId, runId: call.runId });
+  await gateForwarded(tool, args, ctx);
   const output = await tool.run(args, ctx);
   const redact = (value: string): string => { try { return services.secrets.redact(value); } catch { return value; } };
   // `structured` stays here: the text parts carry the same, masked

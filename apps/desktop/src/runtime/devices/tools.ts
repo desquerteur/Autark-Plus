@@ -7,6 +7,9 @@
 // Owns: the device tool list and the executor side of a remote call. Never: executes a tool that is
 // not marked remote, forwards a received call to a third PC, or sends values of this PC's secrets back.
 
+import { gateForwarded, needFingerprint } from '../security/tool-gate.ts';
+import { gateOtherPcs } from './other-pcs.ts';
+import { ANSWER_METHOD, serveAnswer } from '../security/answer-relay.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { DEVICE_ARG } from '../tools/types.ts';
@@ -118,6 +121,8 @@ export async function runRemoteTool(services: RuntimeServices, params: unknown, 
   };
   remoteCaller.set(ctx, from);
   services.log.info('remote tool call', { from: fromDeviceId, tool: call.name, agentId: call.agentId, runId: call.runId });
+  await gateOtherPcs(services, { agentId: call.agentId, agentName: agent.name, summary: tool.name, fingerprint: needFingerprint(tool.name, { capability: 'otherPcs' }, call.args), chatId: call.conversationId, taskId: call.taskId, signal }, from);
+  await gateForwarded(tool, call.args, ctx);
   return redactOutput(services, normalizeOutput(await tool.run(call.args, ctx)));
 }
 
@@ -149,7 +154,8 @@ function redactOutput(services: RuntimeServices, output: ToolOutput): ToolOutput
 export function registerDeviceHandlers(mesh: { register(method: string, handler: PeerHandler): void }, deps: { services: () => RuntimeServices; computer: ComputerService }): void {
   try { bindComputerActivity(deps.services(), deps.computer.activity); } catch { /* bound when ComputerService saw the services */ }
   mesh.register('tools.call', (params, fromDeviceId, signal) => runRemoteTool(deps.services(), params, fromDeviceId, signal));
-  mesh.register('files.put', (params, fromDeviceId) => receivePiece(deps.services(), params, fromDeviceId));
+  mesh.register('files.put', (params, fromDeviceId, signal) => receivePiece(deps.services(), params, fromDeviceId, signal));
+  mesh.register(ANSWER_METHOD, (params, from) => serveAnswer(deps.services(), params, from));
   mesh.register('computer.preview', async (params) => {
     const p = (params ?? {}) as { display?: unknown };
     const display = typeof p.display === 'number' && Number.isInteger(p.display) && p.display >= 0 && p.display <= 16 ? p.display : undefined;

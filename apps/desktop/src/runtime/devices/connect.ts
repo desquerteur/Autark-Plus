@@ -128,7 +128,13 @@ function welcomeEmployee(s: RuntimeServices, personId: string): void {
 export function createDevices(input: DevicesInput): Devices {
   const { s, mesh, identity } = input;
   let vapid: Promise<VapidKeys> | undefined;
-  const push = new PushService({ db: s.db, clock: s.clock, log: s.log, vapid: () => (vapid ??= VapidKeys.load({ db: s.db, host: s.host, clock: s.clock })) });
+  const push = new PushService({
+    db: s.db, clock: s.clock, log: s.log,
+    vapid: () => (vapid ??= VapidKeys.load({ db: s.db, host: s.host, clock: s.clock, log: s.log }).catch((error: unknown) => {
+      s.log.warn('web-push key unavailable');
+      throw error;
+    })),
+  });
   const pwa = new PwaService({ db: s.db, clock: s.clock, bus: s.bus, log: s.log, settings: s.settings, push, port: input.port, qr: qrDataUrl });
   // B-078 (D5): no phone switch any more – a device gets in exactly while its accepted row exists; pwa.enabled gates nothing.
   void closeAccessTurnedOff(s, pwa).catch((error) => s.log.warn('closing switched-off phone access failed', { error: String(error) }));

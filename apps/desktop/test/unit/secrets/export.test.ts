@@ -27,7 +27,7 @@ import { storedForm } from '../../../src/runtime/secrets/groups.ts';
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
-import { OWNER, S1_MODULES, rpcFixture } from '../rpc/s1-helpers.ts';
+import { S1_MODULES, rpcFixture } from '../rpc/s1-helpers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
@@ -331,7 +331,7 @@ test('secrets.delete (agent tool): by id (a group whole, a field alone), by rout
   assert.ok(!VALUES.some((value) => JSON.stringify(all).includes(value)));
 });
 
-test('rpc secrets.export: the permissions tier on a secure transport (16.11.2026); ids or all; the path and counts', async (t) => {
+test('rpc secrets.export: the person on a secure transport; ids or all; the path and counts', async (t) => {
   const table = new HandlerTable();
   for (const register of [...S1_MODULES, security]) register(table);
   const f = rpcFixture({ table });
@@ -341,9 +341,9 @@ test('rpc secrets.export: the permissions tier on a secure transport (16.11.2026
   const ids = await filled(vault);
   assert.deepEqual(table.get('secrets.export')?.scope, { capability: 'permissions', secure: true });
   await withHome(async (home) => {
-    const one = await f.server.call('secrets.export', { ids: [ids.key] }, OWNER) as { file: string; count: number; skipped: number };
+    const one = await f.server.call('secrets.export', { ids: [ids.key] }, { kind: 'owner', person: true }) as { file: string; count: number; skipped: number };
     assert.deepEqual([path.dirname(one.file), one.count, one.skipped], [path.join(home, 'Downloads'), 1, 0]);
-    const every = await f.server.call('secrets.export', undefined, OWNER) as { count: number; skipped: number };
+    const every = await f.server.call('secrets.export', undefined, { kind: 'owner', person: true }) as { count: number; skipped: number };
     assert.deepEqual([every.count, every.skipped], [4, 1]);
     assert.ok(!VALUES.some((value) => JSON.stringify([one, every]).includes(value)));
   });

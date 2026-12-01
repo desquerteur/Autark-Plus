@@ -14,6 +14,7 @@
 // Never: business logic (handlers delegate to RuntimeServices / RpcExtras), or runs a person's
 // handler for an external agent.
 
+import { checkCall } from '../security/rpc-guard.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { ClientScope, DeviceCapability, Topic } from '../../shared/api/protocol.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -64,7 +65,7 @@ export class HandlerTable {
   add<M extends MethodName>(method: M, handler: Handler<M>, scope: ScopeRule = 'owner'): void {
     if (this.entries.has(method)) throw new Error(`RPC method registered twice: ${method}`);
     if (typeof scope === 'object' && ('person' in scope || ('external' in scope && scope.external))) throw new Error(`Only addExternal / addPerson open a method to external agents or people: ${method}`);
-    this.entries.set(method, { handler: handler as unknown as Handler<MethodName>, scope });
+    this.entries.set(method, { handler: guarded(method, handler as unknown as Handler<MethodName>), scope });
     this.merged.delete(method); // a variant registered first may have been merged without it
   }
 
@@ -169,3 +170,10 @@ export function capabilitiesOf(scope: ClientScope): DeviceCapability[] {
 
 /** Signature every handler module exports: `export function register(table: HandlerTable): void`. */
 export type HandlerModule = (table: HandlerTable) => void;
+
+function guarded(method: string, handler: Handler<MethodName>): Handler<MethodName> {
+  return (params, ctx) => {
+    if (!ctx.scope || ctx.scope.kind !== 'owner' || (ctx.scope.person && !ctx.scope.agentId)) return handler(params, ctx); // no scope: the runtime itself
+    return checkCall(method, params, ctx).then(() => handler(params, ctx));
+  };
+}

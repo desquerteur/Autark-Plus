@@ -372,7 +372,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const done = await settings();
   assert.deepEqual([done.profile.name, done.profile.company], ['Test Person', 'Test GmbH']);
   assert.deepEqual([done.onboarding.completed, done.onboarding.step, done.onboarding.tour], [true, 'done', 'skipped']);
-  assert.notEqual(done.profile.pcAccess, 'careful', 'Full access kept (absent = whole)');
+  assert.notEqual(done.security?.mode, 'secure', 'Full access kept (Trust mode)');
   assert.equal(done.library?.publish, false, 'unticked: sharing in the public library is off');
   assert.equal((await rpc.call('agents.list')).filter((agent) => !agent.archivedAt).length, agentsBefore, 'only the Manager: nobody was created');
   await page.locator('article.message.agent').first().waitFor({ timeout: 20_000 }); // the Manager's first message

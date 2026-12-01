@@ -83,6 +83,7 @@ import { sql as mediaPreview } from './migrations/106-media-preview.ts';
 import { sql as runCacheWrites } from './migrations/107-run-cache-writes.ts';
 import { sql as sessionCostTotal } from './migrations/108-session-cost-total.ts';
 import { sql as sessionFold } from './migrations/109-session-fold.ts';
+import { sql as managedPaths } from './migrations/110-managed-paths.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
@@ -182,6 +183,7 @@ const MIGRATIONS: Migration[] = [
   { version: 107, name: 'run-cache-writes', sql: runCacheWrites }, // KI-Runde 17.11.2026: runs.cache_write_tokens (a part of input_tokens)
   { version: 108, name: 'session-cost-total', sql: sessionCostTotal }, // KI-Runde 17.11.2026: engine_sessions.cost_total (the engine's running total)
   { version: 109, name: 'session-fold', sql: sessionFold }, // KI-Runde 17.11.2026 (package S1): engine_sessions.folded_at / compacted_at, the ledger's sizes at two characters per token
+  { version: 110, name: 'managed-paths', sql: managedPaths }, // 0.3.19 masked engine shell: managed_paths (where Autark left a native session, this PC only), catalog_epoch
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

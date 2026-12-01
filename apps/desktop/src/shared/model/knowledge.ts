@@ -48,6 +48,8 @@ export interface KnowledgeItem {
 
 export interface KnowledgeQuery {
   text: string;
+  /** Runtime caller identity for private-memory isolation, independent of the requested folders. */
+  readerAgentId?: string;
   agentId?: string; // limits to what this agent may see (global + its space + own + its chats)
   conversationId?: string;
   /** The memory folders searched, as the caller names them ("company", "memory/company/kunden"); '' or "memory" = the whole tree. Overrides agentId's folders. */

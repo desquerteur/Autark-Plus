@@ -42,7 +42,7 @@ function fixture() {
     tabs: { catchUp: step('tabs') },
     rows: { catchUp: step('rows'), resume: (peer) => { steps.push(`wakes:${peer}`); } },
     secrets: { catchUp: step('secrets') },
-    logins: { catchUp: step('logins') },
+    logins: { catchUp: (peer) => step('logins')(peer) }, // its second parameter is `again` (a rhythm catch-up), not a cursor
     files: { catchUp: step('files') },
   };
   const stamps = { cursor: (peer: string) => cursors.get(peer), setCursor: (peer: string, at: number) => { cursors.set(peer, at); } };

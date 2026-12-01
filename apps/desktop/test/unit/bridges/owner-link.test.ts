@@ -225,7 +225,7 @@ test('linkOwner refuses unknown bridges and channels', async () => {
   }
 });
 
-test('RPC: bridges.linkOwner / unlinkOwner are owner only and take exactly { id }', async () => {
+test('RPC: bridge owner links require the person to mint a session; link/unlink take exactly { id }', async () => {
   const calls: Array<[string, string]> = [];
   const code: OwnerLinkCode = { bridgeId: 'br_1', code: 'ABCDEFGH', expiresAt: 1 };
   const bridge: Bridge = { id: 'br_1', kind: 'telegram', conversationId: 'ch_1', externalChatId: '42', status: 'connected', createdAt: 1, updatedAt: 1 };
@@ -244,6 +244,9 @@ test('RPC: bridges.linkOwner / unlinkOwner are owner only and take exactly { id 
     assert.ok(allowedScope(table.get(method)!.scope, { kind: 'owner' }), method);
     assert.ok(!allowedScope(table.get(method)!.scope, device), `${method} stays on the PC`);
   }
+  await assert.rejects(call('bridges.linkOwner', { id: 'br_1' }), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+  assert.deepEqual(calls, [], 'a script holding the owner token cannot mint a person session');
+  ctx.scope = { kind: 'owner', person: true };
   assert.deepEqual(await call('bridges.linkOwner', { id: 'br_1' }), code);
   assert.deepEqual(await call('bridges.unlinkOwner', { id: 'br_1' }), bridge);
   assert.deepEqual(calls, [['linkOwner', 'br_1'], ['unlinkOwner', 'br_1']]);

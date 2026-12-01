@@ -1,4 +1,5 @@
-// Autark desktop broker (B-077): one small exe, two roles.
+// Autark desktop broker (B-077): one small exe, three roles.
+//   AutarkDesktopBroker.exe shell-job-v1 <shell> ...   - unprivileged per-call process ownership (ShellJob.cs)
 //   AutarkDesktopBroker.exe service <userSid>          – the Windows service (LocalSystem, Session 0, auto start)
 //   AutarkDesktopBroker.exe worker <userSid> <keyFile> – the worker in the console session (see Worker.cs)
 // The service shows nothing and types nothing (Session 0 cannot reach the interactive session). It duplicates its
@@ -30,6 +31,11 @@ namespace AutarkBroker
         public static int Main(string[] args)
         {
             string role = args.Length > 0 ? args[0] : "";
+            if (role == ShellJob.Role)
+            {
+                if (args.Length == 2 && args[1] == "--capability") { Console.WriteLine(ShellJob.Capability); return 0; }
+                return ShellJob.Run(args);
+            }
             if (role == "service" && args.Length >= 2)
             {
                 ServiceBase.Run(new BrokerService(args[1]));

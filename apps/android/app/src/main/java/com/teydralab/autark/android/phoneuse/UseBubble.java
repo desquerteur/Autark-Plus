@@ -104,6 +104,20 @@ final class UseBubble {
 
     void close() { main.post(() -> { main.removeCallbacks(hide); cancelQuiet(); remove(); }); }
 
+    /** The PC's run `forJob` is over (any thread, op 'done'): the bubble goes now – unless it shows another job, or a
+     *  question still waits for its answer. A touch pause's quiet wait goes too (the next step looks at the touch again). */
+    void finished(String forJob) {
+        main.post(() -> {
+            String now = job;
+            if (forJob != null && now != null && !forJob.equals(now)) return;
+            if (question != null) return;
+            said = null;
+            main.removeCallbacks(hide);
+            cancelQuiet();
+            remove();
+        });
+    }
+
     /** The AI's question with ✓ and ✕ (any thread): `then` hears "yes" or "no" once, on the main thread. */
     void ask(String text, Consumer<String> then) {
         main.post(() -> {

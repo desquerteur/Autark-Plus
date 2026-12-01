@@ -9,6 +9,7 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { savedText } from '../knowledge/age.ts';
 import { profileZone } from '../context/time.ts';
+import { visibleToReader } from '../knowledge/acl.ts';
 import { skillFound, type FindCaller, type Found } from './candidates.ts';
 
 export const PAGE_CHARS = 6000;
@@ -70,6 +71,7 @@ const MAX_CORRECTIONS = 10;
 
 export function openNote(services: RuntimeServices, caller: FindCaller, id: string, input: OpenInput): Opened {
   let item = services.knowledge.get(id);
+  if (item && !visibleToReader(item, caller.agent?.id)) return gone();
   let changed: string | undefined;
   for (let step = 0; item?.expiredAt !== undefined && step < MAX_CORRECTIONS; step++) { // corrected or ended: the current version
     const next = services.db.get<{ id: string }>('SELECT id FROM knowledge WHERE supersedes = ? ORDER BY recorded_at DESC LIMIT 1', [item.id]);
@@ -77,7 +79,7 @@ export function openNote(services: RuntimeServices, caller: FindCaller, id: stri
     changed = item ? `corrected since I found it – this is the current version note:${item.id}` : undefined;
   }
   if (!item || item.expiredAt !== undefined) return gone();
-  if (item.scope === 'agent' && caller.agent && item.scopeId && item.scopeId !== caller.agent.id) return gone(); // another agent's own note
+  if (!visibleToReader(item, caller.agent?.id)) return gone(); // also recheck the correction's current scope
   const marker = services.knowledge as { markUsed?(ids: string[]): void };
   try { marker.markUsed?.([item.id]); } catch { /* usage stats only */ }
   const version = `r${item.recordedAt.toString(36)}`;

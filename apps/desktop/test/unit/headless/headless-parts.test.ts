@@ -12,6 +12,7 @@ import { runningRuntime } from '../../../src/runtime/headless/guard.ts';
 import { parseRuntimeNote } from '../../../src/runtime/headless/local-runtime.ts';
 import { headlessDataDir, headlessOptions } from '../../../src/runtime/headless/options.ts';
 import { pairCommand } from '../../../src/runtime/headless/pair-command.ts';
+import { requestPair, watchPairRequests } from '../../../src/runtime/headless/pair-request.ts';
 import { headlessCommand, isHeadlessStart } from '../../../src/main/headless.ts';
 
 const NOW = 1_800_000_000_000;
@@ -115,29 +116,52 @@ test('guard: a runtime counts only while its process lives and its port answers'
   assert.equal(parseRuntimeNote('nonsense'), undefined);
 });
 
-test('pair: prints a new link from the running runtime and never its token', async () => {
+test('pair: asks the running runtime for a new pairing on its own console – the asker never sees a code or the token', async () => {
   const out: string[] = [];
   const err: string[] = [];
   const token = 'owner-token-'.padEnd(64, 'x');
   const io = { platform: 'linux' as const, env: {}, home: '/home/ann', print: (l: string) => out.push(l), error: (l: string) => err.push(l), now: () => NOW };
-  let asked: unknown;
+  let asked: string | undefined;
   const code = await pairCommand(['--data', '/var/lib/autark'], {
     ...io, note: (dir) => (dir === '/var/lib/autark' ? { port: 47811, token, pid: 7 } : undefined), alive: () => true,
-    call: async (_note, method, params) => { asked = { method, params }; return LINK; },
+    request: async (dir) => { asked = dir; return true; },
   });
   assert.equal(code, 0);
-  assert.deepEqual(asked, { method: 'pwa.link', params: { loopback: true } });
-  assert.match(out.join('\n'), /Code: {2}123 456/);
-  assert.ok(!out.join('\n').includes(token));
+  assert.equal(asked, '/var/lib/autark');
+  const said = () => out.join('\n');
+  const complained = () => err.join('\n');
+  assert.match(said(), /on the Autark console[\s\S]*journalctl -u autark/);
+  assert.doesNotMatch(said(), /Code: |#pair=/, 'no code and no link for the asker (pwa.link is the person\'s own step)');
+  assert.ok(!said().includes(token));
 
   const missing = await pairCommand([], { ...io, note: () => undefined });
   assert.equal(missing, 1);
-  assert.match(err.join('\n'), /No running Autark found in \/home\/ann\/\.local\/share\/autark/);
+  assert.match(complained(), /No running Autark found in \/home\/ann\/\.local\/share\/autark/);
 
   err.length = 0;
-  const failed = await pairCommand([], { ...io, note: () => ({ port: 1, token }), call: async () => { throw new Error(`refused ${token}`); } });
+  const ignored = await pairCommand([], { ...io, note: () => ({ port: 1, token }), request: async () => false });
+  assert.equal(ignored, 1);
+  assert.match(complained(), /did not take the request/);
+  err.length = 0;
+  const failed = await pairCommand([], { ...io, note: () => ({ port: 1, token }), request: async () => { throw new Error(`refused ${token}`); } });
   assert.equal(failed, 1);
-  assert.ok(!err.join('\n').includes(token), 'the token never reaches the output');
+  assert.ok(!complained().includes(token), 'the token never reaches the output');
+});
+
+test('pair request: the runtime takes the file once and runs the console pairing; nobody taking it ends false and leaves no file', async () => {
+  const files = new Set<string>();
+  const fs = { exists: (f: string) => files.has(f), write: (f: string) => { files.add(f); }, remove: (f: string) => { if (!files.delete(f)) throw new Error('ENOENT'); } };
+  let printed = 0;
+  const stop = watchPairRequests('/d', () => { printed += 1; }, { intervalMs: 5, fs });
+  try {
+    assert.equal(await requestPair('/d', { fs, pollMs: 5, timeoutMs: 2_000 }), true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(printed, 1, 'one request, one pairing');
+    assert.equal(files.size, 0);
+  } finally { stop(); }
+  let clock = 0;
+  assert.equal(await requestPair('/d', { fs, pollMs: 1, timeoutMs: 10, now: () => (clock += 5) }), false);
+  assert.equal(files.size, 0, 'an untaken request is cleaned up');
 });
 
 test('`autark --headless` on the app binary runs runtime-cli.mjs in Node mode with the flags after it', () => {

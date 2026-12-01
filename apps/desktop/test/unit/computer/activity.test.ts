@@ -72,6 +72,7 @@ function rig() {
   let todos = 0;
   const services = {
     db, bus, log: new MemoryLogger(), clock: { now: () => now },
+    security: { current: () => ({ mode: 'trust' }) }, // This fixture tests Stop, not Secure-mode guard configuration.
     devices: { self: () => ({ id: 'dev_tower', name: 'Tower' }), list: () => [{ id: 'dev_laptop', name: 'Laptop', kind: 'pc', allow: { screen: true, control: true, browser: true } }] },
     secrets: { redact: (text: string) => text },
     settings: { get: () => ({ permissions: { grants: { computerUse: true, browser: true, phone: true }, hardStops: [] } }) },

@@ -49,11 +49,12 @@ function world() {
   return { ...h, ledger, fold, items, lastFold: () => `run_fold_${runs}`, cleanup: stop };
 }
 
-/** A turn of work as the engine reports it: a shell call with its output, a finished task (journaled like the registry does), a size. */
+/** A turn of work as the engine reports it: a native read with its output, a finished task (journaled like the registry does), a size. */
 function working(h: ReturnType<typeof world>, tokens: number, finish = true): (input: EngineTurnInput) => Partial<EngineTurnResult> {
   return (input) => {
-    input.onEvent({ type: 'tool_start', callId: 'sh1', name: 'Bash', args: { command: 'npm run export' }, own: true });
-    input.onEvent({ type: 'tool_end', callId: 'sh1', ok: true, summary: 'exit 0', output: `export written to out/export.csv\n${'row\n'.repeat(500)}` });
+    // 0.3.19: the big native output is a Read of the export – a Claude agent turn has no native Bash any more (a Bash row is legacy, withheld).
+    input.onEvent({ type: 'tool_start', callId: 'sh1', name: 'Read', args: { file_path: 'out/export.csv' }, own: true });
+    input.onEvent({ type: 'tool_end', callId: 'sh1', ok: true, summary: 'read 501 lines', output: `export written to out/export.csv\n${'row\n'.repeat(500)}` });
     if (finish) {
       input.onEvent({ type: 'tool_start', callId: 'fin1', name: 'tasks.finish', args: { id: 'tsk_export', summary: 'Export written: 500 rows' }, own: false });
       h.s.runs.item(input.runId, { kind: 'tool_call', name: 'tasks.finish', data: { callId: 'fin1', args: JSON.stringify({ id: 'tsk_export', summary: 'Export written: 500 rows' }), summary: 'Finished the export' }, effectStatus: 'none', idemKey: `${input.runId}:fin1` });
@@ -104,7 +105,7 @@ test('the fold from trigger to rebuilt session: a finished task at 150,000 token
     assert.ok(checkpoint.itemId.startsWith('c') && checkpoint.pinnedUntil === Number.MAX_SAFE_INTEGER, 'the hand-over: an item of its own kind, pinned for good');
     assert.equal(h.ledger.original(h.agent.id, MAIN_THREAD, checkpoint.itemId)?.text, HAND_OVER);
     const state = (kind: string, title: RegExp) => after.find((item) => item.kind === kind && title.test(item.title))!;
-    assert.deepEqual([state('tool', /^Bash/).state, state('tool', /^Bash/).markedBy], ['hidden', 'fold'], 'the shell call and its output: hidden by the fold');
+    assert.deepEqual([state('tool', /^Read/).state, state('tool', /^Read/).markedBy], ['hidden', 'fold'], 'the read and its output: hidden by the fold');
     assert.equal(state('assistant', /export is written/).state, 'keep', 'the words I posted in the chat stay in view, under the chat lines\' reach');
     assert.equal(state('tool', /^tasks\.finish/).state, 'keep', 'the tasks.finish call stays: its arguments are the task\'s summary');
     assert.equal(after.find((item) => item.kind === 'message')!.state, 'keep', 'chat lines follow their own reach rule');
@@ -113,7 +114,7 @@ test('the fold from trigger to rebuilt session: a finished task at 150,000 token
     assert.ok(h.binding('claude')!.foldedAt !== undefined, 'the session is marked folded');
     assert.deepEqual(boundaryOf(h.s, h.agent.id, MAIN_THREAD), { at: true, why: 'fold', on: { engine: 'claude', modelId: 'claude:opus', accountId: 'acc_claude' } }, 'a boundary: the session starts anew anyway');
     // every hidden item comes back like any hidden item
-    assert.match(h.ledger.original(h.agent.id, MAIN_THREAD, state('tool', /^Bash/).itemId)!.text, /export written to out\/export\.csv/);
+    assert.match(h.ledger.original(h.agent.id, MAIN_THREAD, state('tool', /^Read/).itemId)!.text, /export written to out\/export\.csv/);
 
     // 3. the next turn: the session starts anew from the folded record
     h.claude.state.reply = () => ({ contextTokens: 30_000 });
@@ -343,4 +344,32 @@ test('the hand-over\'s notes, its hides and the mark are one transaction: a fold
     assert.ok(h.items().every((item) => item.kind !== 'checkpoint' && item.state === 'keep'), 'no checkpoint item, nothing hidden');
     assert.equal(h.binding('claude')!.foldedAt, undefined);
   } finally { h.cleanup(); }
+});
+
+// 0.3.19 (the masked engine shell): a fold resumes its session as it stands, so it asks the engine first whether that
+// native session may still resume under the managed shell (foldNow → Engine.managedResume). One that may not – after a
+// restart with no matching mark, say – drops the fold: no run that fails with "not there to resume", no turn on the session.
+test('0.3.19: a fold whose native session may no longer resume is dropped before its turn; one that may runs as before', async () => {
+  const h = world();
+  const engine = h.claude.engine as { managedResume?: (account: unknown, ref: string) => Promise<boolean> };
+  try {
+    h.send('Please build the export');
+    h.claude.state.reply = working(h, 150_000);
+    const worked = await h.turn('claude');
+    assert.equal(worked.fold, 'step');
+    const asked: string[] = [];
+    engine.managedResume = async (_account, ref) => { asked.push(ref); return false; };
+    const calls = h.claude.calls.length;
+    const dropped = await h.fold(worked.fold!);
+    assert.equal(dropped.status, 'skipped', 'dropped, not failed');
+    assert.deepEqual(asked, ['claude-s1'], 'the bound session was asked about');
+    assert.equal(h.claude.calls.length, calls, 'no turn on the session');
+    assert.equal(h.s.runs.get(h.lastFold())?.status === 'failed', false, 'no failed run');
+    assert.ok(h.items().every((item) => item.kind !== 'checkpoint'), 'nothing folded');
+
+    engine.managedResume = async () => true;
+    h.claude.state.reply = () => ({ text: HAND_OVER, contextTokens: 151_000 });
+    assert.equal((await h.fold(worked.fold!)).status, 'done', 'a session that may resume folds as before');
+    assert.equal(h.claude.calls.length, calls + 1);
+  } finally { delete engine.managedResume; h.cleanup(); }
 });

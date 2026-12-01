@@ -1421,7 +1421,7 @@ are fine; Team › Add › "Group agents by folder" groups the list by `folderAg
   arrive by themselves: a started catalog lists every account again every 30 min (cooling ones too – listing costs no
   quota), a version newer than every curated one takes its predecessor's prior without name and prices
   (`Priors.forNewer`, family parse in `models/family.ts`), and Claude Code – which learns models only with new versions –
-  updates itself shortly after start and every 6 h when no Claude process runs (`engines/claude/cli-update.ts`).
+  updates itself shortly after start and every 6 h when no Claude process runs (`engines/cli-update.ts`, which keeps Codex current the same way – upstream 0.3.18).
   The global model rating (14.11., `models/priors-feed.ts`): with the daily keyless price list a started catalog also GETs
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
   `resources/model-priors.json` plus Artificial Analysis list prices (attributed in `$source`; our smarts stay ours). The

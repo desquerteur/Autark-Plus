@@ -3,6 +3,7 @@
 // closes with 4400; a malformed agent is no Hello (4400); without agentLive the claim passes on (the handlers check it).
 // Owns: these assertions only. Never: real sockets.
 
+import { agentProof } from '../../../src/runtime/security/agent-proof.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -44,16 +45,16 @@ function helloWith(frame: Record<string, unknown>, scope: ClientScope, agentLive
 const live = (id: string) => id === 'ag_ava';
 
 test("an owner Hello with a live agent attaches the owner scope with that agent's id; without agent as before", () => {
-  assert.deepEqual(helloWith({ agent: 'ag_ava' }, { kind: 'owner' }, live).scope, { kind: 'owner', agentId: 'ag_ava' });
+  assert.deepEqual(helloWith({ agent: 'ag_ava', proof: agentProof('ag_ava') }, { kind: 'owner' }, live).scope, { kind: 'owner', agentId: 'ag_ava' });
   assert.deepEqual(helloWith({}, { kind: 'owner' }, live).scope, { kind: 'owner' });
-  assert.deepEqual(helloWith({ agent: 'ag_ava' }, { kind: 'owner' }).scope, { kind: 'owner', agentId: 'ag_ava' }, 'no agentLive: the handlers check it');
+  assert.deepEqual(helloWith({ agent: 'ag_ava', proof: agentProof('ag_ava') }, { kind: 'owner' }).scope, { kind: 'owner', agentId: 'ag_ava' }, 'no agentLive: the handlers check it');
 });
 
 test('an agent that is gone or archived closes with 4403; agent on another scope with 4400; a malformed one is no Hello', () => {
-  assert.deepEqual(helloWith({ agent: 'ag_old' }, { kind: 'owner' }, live), { scope: undefined, closed: CLOSE.revoked });
+  assert.deepEqual(helloWith({ agent: 'ag_old', proof: agentProof('ag_old') }, { kind: 'owner' }, live), { scope: undefined, closed: CLOSE.revoked });
   const device: ClientScope = { kind: 'device', deviceId: 'dev_1', capabilities: ['chat'] };
-  assert.deepEqual(helloWith({ agent: 'ag_ava' }, device, live), { scope: undefined, closed: CLOSE.badHello });
+  assert.deepEqual(helloWith({ agent: 'ag_ava', proof: agentProof('ag_ava') }, device, live), { scope: undefined, closed: CLOSE.badHello });
   assert.deepEqual(helloWith({ agent: 'ag ava; drop' }, { kind: 'owner' }, live), { scope: undefined, closed: CLOSE.badHello });
   assert.deepEqual(helloWith({ agent: 42 }, { kind: 'owner' }, live), { scope: undefined, closed: CLOSE.badHello });
-  assert.deepEqual(helloWith({ agent: 'ag_ava' }, { kind: 'owner' }, () => { throw new Error('db gone'); }), { scope: undefined, closed: CLOSE.revoked });
+  assert.deepEqual(helloWith({ agent: 'ag_ava', proof: agentProof('ag_ava') }, { kind: 'owner' }, () => { throw new Error('db gone'); }), { scope: undefined, closed: CLOSE.revoked });
 });

@@ -16,27 +16,33 @@ import { flush, setup } from './fakes.ts';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('a refused fold is tried again while the turn runs, until it lands; a held or finished one is not', async () => {
+test('a refused fold is tried again while the turn runs, until it lands; a held or finished one is not', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const folds = new FoldRetries(5);
+  t.after(() => folds.stop());
+  const advance = async (ms: number) => { t.mock.timers.tick(ms); await new Promise<void>((resolve) => setImmediate(resolve)); };
   const results: SteerResult[] = ['refused', 'refused', 'all'];
   let tries = 0;
   const first = await folds.fold('tom:a', async () => results[tries++]!, () => true);
   assert.equal(first, 'refused');
   assert.equal(folds.armed('tom:a'), true);
-  await wait(40);
+  await advance(5);
+  assert.equal(tries, 2, 'first retry fires at its deadline');
+  assert.equal(folds.armed('tom:a'), true);
+  await advance(5);
   assert.equal(tries, 3, 'tried until the engine took it');
   assert.equal(folds.armed('tom:a'), false);
 
   let held = 0;
   await folds.fold('tom:b', async () => { held++; return 'held'; }, () => true);
-  await wait(20);
+  await advance(20);
   assert.equal(held, 1, 'a held line waits for the next turn: no retry');
 
   let ended = 0;
   let running = true;
   await folds.fold('tom:c', async () => { ended++; return 'refused'; }, () => running);
   running = false;
-  await wait(20);
+  await advance(20);
   assert.equal(ended, 1, 'the turn ended: the queued wake brings the line');
   folds.stop();
 });

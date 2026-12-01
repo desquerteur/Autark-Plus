@@ -34,7 +34,7 @@ test('a Codex revert keeps the key its thread started with, also when the turn f
   try {
     (h.codex.engine.caps as { revert?: boolean }).revert = true;
     const work = (input: EngineTurnInput): Partial<EngineTurnResult> => {
-      input.onEvent({ type: 'tool_start', callId: `sh_${input.runId}`, name: 'Bash', args: { command: 'npm test' }, own: true });
+      input.onEvent({ type: 'tool_start', callId: `sh_${input.runId}`, name: 'exec', args: { source: 'text(await tools.shell__exec({ command: "npm test" }))' }, own: true, managed: true });
       input.onEvent({ type: 'tool_end', callId: `sh_${input.runId}`, ok: true, summary: 'exit 0', output: 'ok\n'.repeat(300) });
       return { text: 'Done.', contextTokens: 20_000, session: { ref: 'codex-s1', generation: 1, turn: `t_${input.runId}` } };
     };

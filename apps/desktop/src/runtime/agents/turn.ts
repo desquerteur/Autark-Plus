@@ -224,13 +224,16 @@ export class TurnExecutor {
       failedAccounts.push(failed.account.id);
       if (attempt.result.error?.details?.declined === true) failedAccounts.push(failed.route.modelId); // 19.11.2026: a model that declined the conversation stays out of this turn on every account
       const limited = accountFailure(attempt.result) === 'limit';
+      const switchedOff = attempt.result.error?.details?.switchedOff === true; // upstream 25.11.2026: the person switched the plan off while the turn ran on it
       const retry = { ...request, interruption: { at: services.clock.now(), reason: attempt.result.error?.message ?? (limited ? 'Usage limit reached.' : 'The model was unavailable.') } };
       try {
         const alternative = turnRoute(plan, await services.router.route(routeRequest(plan, [...failedAccounts])));
         if (failedAccounts.includes(alternative.accountId)) break; // routing has no other account
         turn = await buildTurn(services, plan, retry, alternative, repairNotes);
         bindTurn(request, turn);
-        services.runs.item(request.runId, { kind: 'note', data: { failover: { from: failed.route.modelId, fromAccount: failed.account.id, to: alternative.modelId, toAccount: alternative.accountId, reason: limited ? 'limit' : 'unavailable', ...(afterTools ? { afterTools } : {}) } }, effectStatus: 'none' });
+        // Once in the log, also for a start model the person had set on that plan (pin): the turn goes on the stand-in, nothing is replaced unseen.
+        if (switchedOff) services.log.info('plan switched off – the turn goes on another account', { agentId: plan.agent.id, runId: request.runId, from: failed.route.modelId, fromAccount: failed.account.id, to: alternative.modelId, toAccount: alternative.accountId, pinned: plan.agent.modelPolicy?.pin === failed.route.modelId });
+        services.runs.item(request.runId, { kind: 'note', data: { failover: { from: failed.route.modelId, fromAccount: failed.account.id, to: alternative.modelId, toAccount: alternative.accountId, reason: limited ? 'limit' : 'unavailable', ...(switchedOff ? { switchedOff: true } : {}), ...(afterTools ? { afterTools } : {}) } }, effectStatus: 'none' });
         // AF-023: the line names the account that failed, why and until when, and the model when it changed (failover-line.ts)
         const modelChanged = failed.route.modelId !== alternative.modelId;
         const text = failoverLine(services, { failed: failed.account, failedModel: failed.model, result: first.result, next: alternative, nextModelName: turn.modelName, modelChanged });

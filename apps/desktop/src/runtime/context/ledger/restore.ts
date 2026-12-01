@@ -36,6 +36,11 @@ export function restoreItems(services: RuntimeServices, agentId: string, thread:
     const item = byId.get(id)!;
     if (room < 200 || index >= MAX_RESTORE_IDS) { later.push(id); continue; } // named below, never dropped silently
     const original = ledger.original(agentId, thread, id);
+    if (original?.withheld) {
+      // Unknown provenance can be verified later by a peer fetch, but the local preview is not evidence.
+      blocks.push(`[${id}] ${original.text}`);
+      continue;
+    }
     if (!original || original.pruned) {
       blocks.push(`[${id}] ${item.title}\nThe original is gone (kept at least 14 days after it was condensed, then removed for space). What is left: ${original?.text || item.condensed || item.title}`);
       continue;

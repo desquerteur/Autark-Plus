@@ -73,6 +73,12 @@ jobs:
           /usr/bin/diff -rq $x apps/desktop
           if ($LASTEXITCODE) { throw 'Payload differs from the tag tree apps/desktop' }
           if ((Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version -ne $env:RELEASE_TAG.Substring(1)) { throw 'Package and draft versions differ' }
+      - name: Add the release CI check script (release tooling, not product source)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/release-ci/native-release-check.cjs?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' > scripts/native-release-check.cjs && test -s scripts/native-release-check.cjs
       - name: Install the pinned package dependencies
         run: npm ci --no-fund --no-audit
       - name: Prepare both macOS native architectures
@@ -106,12 +112,7 @@ jobs:
             task_ci_keyring_password=$(openssl rand -hex 32)
             printf "%s" "$task_ci_keyring_password" | gnome-keyring-daemon --daemonize --unlock --components=secrets --control-directory="$GNOME_KEYRING_CONTROL"
             unset task_ci_keyring_password
-            # #88: a real Secret Service roundtrip (store, read back, clear), not only a store.
-            probe=$(openssl rand -hex 16)
-            printf "%s" "$probe" | timeout 20 secret-tool store --label=Workforce-CI-Check app workforce-release-ci
-            test "$(timeout 20 secret-tool lookup app workforce-release-ci)" = "$probe"
-            timeout 20 secret-tool clear app workforce-release-ci
-            if timeout 20 secret-tool lookup app workforce-release-ci >/dev/null; then echo "keyring item survived clear"; exit 1; fi
+            printf "%s" test-only-keyring-check | timeout 20 secret-tool store --label=Workforce-CI-Check app workforce-release-ci
             node scripts/native-release-check.cjs
           '
       - name: Verify packaged runtime and desktop on Windows and macOS

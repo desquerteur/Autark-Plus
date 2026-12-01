@@ -89,6 +89,7 @@ export async function pickAndUpload(kind: PickKind, deps: PickDeps): Promise<Fil
 // ------------------------------------------------------------------ a folder path
 
 const FOLDER_DIALOGS: Record<FolderPurpose, DialogOptions> = {
+  security: { title: 'Choose a folder for your team', buttonLabel: 'Choose folder', properties: ['openDirectory'] },
   // createDirectory: macOS "New Folder"; promptToCreate: Windows accepts a typed new folder name.
   backup: { title: 'Choose where to save the backup', buttonLabel: 'Back up here', properties: ['openDirectory', 'createDirectory', 'promptToCreate'] },
   restore: { title: 'Choose an Autark backup folder', buttonLabel: 'Choose backup', properties: ['openDirectory'] },
@@ -99,7 +100,7 @@ const FOLDER_DIALOGS: Record<FolderPurpose, DialogOptions> = {
 
 /** Renderer input → purpose (throws bad_request for anything else). */
 export function folderPurpose(value: unknown): FolderPurpose {
-  if (value === 'restore' || value === 'backup' || value === 'chats' || value === 'agent' || value === 'project') return value;
+  if (value === 'restore' || value === 'backup' || value === 'chats' || value === 'agent' || value === 'project' || value === 'security') return value;
   throw new WorkforceError('bad_request', 'Invalid folder purpose.');
 }
 

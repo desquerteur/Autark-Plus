@@ -22,3 +22,10 @@ test('Settings › General: the Theme row only in the PC window', () => {
   const general = readFileSync(new URL('../../../src/ui/settings/GeneralPage.tsx', import.meta.url), 'utf8');
   assert.match(general, /\{bridge && \( \/\/ feedback 16\.11\.2026 F15[^\n]*\n\s+<Group title="Appearance">/); // [^\n]* takes a \r too
 });
+
+// Upstream 70f2c494 (26.11.2026, Stanislaus): "Enter sends" is a keyboard setting of the PC – no row on the phone.
+test('Settings › General: the Enter sends row only in the PC window', () => {
+  const general = readFileSync(new URL('../../../src/ui/settings/GeneralPage.tsx', import.meta.url), 'utf8');
+  assert.match(general, /\{bridge && \( \/\/ 26\.11\.2026, Stanislaus: no "Enter sends" on the phone[^\n]*\n\s+<Row label="Enter sends"/);
+  assert.equal(general.match(/<Row label="Enter sends"/g)?.length, 1, 'one Enter sends row');
+});

@@ -40,6 +40,8 @@ export interface PathList {
 
 declare module '../api/methods.ts' {
   interface Methods {
+    /** The person confirms this network host before this PC opens its shares. */
+    'files.allowHost': { params: { host: string }; result: { host: string } };
     /** What the file at `path` holds; with `since` only a change costs a read. */
     'files.readPath': { params: { path: string; since?: string; device?: string }; result: PathRead };
     /** Writes the text (folders are created). `base`: the stamp it was made on; a file changed since is a conflict. */

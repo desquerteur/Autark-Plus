@@ -2,6 +2,7 @@
 // Owns: shapes of app-wide configuration and housekeeping data.
 // Never: secrets (they live in the secret store and are referenced by id).
 
+import { securityDefaults, type SecuritySettings } from './security-settings.ts';
 import type { ProviderEntry } from './provider-entries.ts';
 import type { AppearanceSettings } from './appearance.ts';
 import type { Personality } from './personality.ts';
@@ -45,6 +46,14 @@ export interface Preferences {
   closeToTray: boolean; // window close keeps agents running (default true)
   openAtLogin: boolean;
   autoDownloadUpdates: boolean;
+  /** Upstream 0.3.20: no standby while the app runs on mains power (main/keep-awake.ts), nor during queued night work on battery (day/keep-awake.ts); the screen may still turn off. */
+  keepPcAwake: boolean;
+  /**
+   * Upstream 0.3.20: the plan logins the person said "Not here" to (accounts.declineFound), as the offer's keys such as
+   * "codex:default": one list for the whole company – the settings sync carries it between their PCs, so none of them offers
+   * the login again. "Use" / "Add again" take a key out. Absent = none.
+   */
+  declinedLogins?: string[];
 }
 
 export interface NotificationSettings {
@@ -112,7 +121,13 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = ['profile', 'ai', 'co
 export type TourState = 'new' | 'started' | 'done' | 'skipped';
 export const TOUR_STATES: readonly TourState[] = ['new', 'started', 'done', 'skipped'];
 
+/** Stored security is optional for installations predating Secure mode. */
+export function securityOf(settings: Pick<Settings, 'security'> | undefined): SecuritySettings {
+  return settings?.security ?? securityDefaults('trust');
+}
+
 export interface Settings {
+  security?: SecuritySettings;
   profile: Profile;
   preferences: Preferences;
   notifications: NotificationSettings;

@@ -28,7 +28,8 @@ import { register as tasks } from '../../../src/runtime/rpc/handlers/tasks.ts';
 import { register as knowledge } from '../../../src/runtime/rpc/handlers/knowledge.ts';
 import { register as files } from '../../../src/runtime/rpc/handlers/files.ts';
 
-export const OWNER: ClientScope = { kind: 'owner' };
+// This fixture represents the person's desktop MessagePort, not a plain launch token.
+export const OWNER: ClientScope = { kind: 'owner', person: true };
 export const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat', 'tasks'] };
 export const TODO_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_todo', capabilities: ['todo'] };
 

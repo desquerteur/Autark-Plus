@@ -1,4 +1,5 @@
-// Which memory folders a query searches (relevance, not a permission: any agent may name any folder). The folders a caller
+// Which memory folders a query searches (relevance, not a permission: any agent may name any folder). Private-note
+// isolation is independent of these folders: readerAgentId excludes another agent's files before ranking. The folders a caller
 // names; else by agent: company/ (with the website, app and mode areas), its branch, its own folder, the references and its
 // chat's folder. No agentId (the person / UI) reads everything. An agent's own tools (knowledge.find) pass no
 // agentId: the agent names the folders or searches the whole tree (owner's rule (f), q-r 03.11.2026: code names no place).
@@ -47,6 +48,7 @@ export function inFolders(id: string, folders: readonly string[]): boolean {
 
 /** Does a found item pass the query's filters (validity, scopes, kinds, chat, mode area, `before`)? */
 export function passes(item: KnowledgeItem, query: Partial<KnowledgeQuery>, now: number): boolean {
+  if (!visibleToReader(item, query.readerAgentId)) return false;
   const at = query.at ?? now;
   if (item.validFrom !== undefined && item.validFrom > at) return false;
   if (item.validTo !== undefined && item.validTo <= at) return false;
@@ -55,4 +57,9 @@ export function passes(item: KnowledgeItem, query: Partial<KnowledgeQuery>, now:
   if (query.conversationId && item.scope === 'conversation' && item.scopeId !== query.conversationId) return false;
   if (query.mode !== undefined && item.scope === 'mode' && item.scopeId !== query.mode) return false;
   return query.before === undefined || item.recordedAt < query.before;
+}
+
+/** Shared/company reach stays broad; another agent's private notes (including thoughts) never enter ranking. */
+export function visibleToReader(item: Pick<KnowledgeItem, 'scope' | 'scopeId'>, readerAgentId: string | undefined): boolean {
+  return readerAgentId === undefined || item.scope !== 'agent' || item.scopeId === readerAgentId;
 }

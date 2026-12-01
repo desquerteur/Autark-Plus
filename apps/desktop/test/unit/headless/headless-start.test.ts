@@ -1,7 +1,7 @@
 // AF-025 – one real headless start from source (node src/runtime/cli.ts --headless, fake engine, a fresh temp data
 // folder, bound to this computer so the test needs no network): the runtime comes up without any window, prints the
-// banner with a one-time pairing link and code but no owner token, `pair` gets a new code from it, the code pairs a
-// browser over HTTP, and a second start on the same folder ends with exit code 3.
+// banner with a one-time pairing link and code but no owner token, `pair` makes it print a new code on its own console
+// (never to the asker – pwa.link is the person's own step), that code pairs a browser over HTTP, and a second start on the same folder ends with exit code 3.
 // Owns: these assertions only. Never: touches the person's data folders (temp dir only) or the network beyond 127.0.0.1.
 
 import { test } from 'node:test';
@@ -45,11 +45,14 @@ test('headless start: no window, pairing link + code on the console, pair, one r
     assert.ok(!out.includes(note.token) && !err.includes(note.token), 'the owner token never reaches the console');
     assert.doesNotMatch(out, /^\{"port"/m, 'no token line in headless mode');
 
+    const before = out.length;
     const pair = spawnSync(process.execPath, [cli, 'pair', '--data', data], { cwd: root, env, encoding: 'utf8', timeout: 30_000 });
     assert.equal(pair.status, 0, pair.stderr);
-    const code = /Code: {2}(\d{3}) (\d{3})/.exec(pair.stdout);
-    assert.ok(code, pair.stdout);
+    assert.doesNotMatch(pair.stdout, /Code: |#pair=/, 'the asker never gets the code');
     assert.ok(!pair.stdout.includes(note.token));
+    await waitFor(child, () => out.slice(before), /New pairing, asked for with pair:[\s\S]*Code: {2}\d{3} \d{3}/, 15_000);
+    const code = /Code: {2}(\d{3}) (\d{3})/.exec(out.slice(before));
+    assert.ok(code, out.slice(before));
 
     const response = await fetch(`http://127.0.0.1:${port}/rpc`, {
       method: 'POST', headers: { 'content-type': 'application/json' },

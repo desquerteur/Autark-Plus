@@ -6,6 +6,7 @@
 // Owns: the sessions map, launching, the idle timer, tab ids and the change listeners of the live view (view.ts).
 // Never: acts on a page (service.ts does) or touches the person's own browser profile.
 
+import { asPerson, installGuard, withPass, type GuardState, type NavGuard, type RoutableContext } from './nav-guard.ts';
 import { mkdirSync } from 'node:fs';
 import type { Logger, Paths } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -15,7 +16,7 @@ import { defaultLauncher, launchError, launchOptions, type Launcher } from './la
 import { saveDownload } from './downloads.ts';
 import { PageLog } from './devtools.ts';
 
-export interface Session {
+export interface Session extends GuardState {
   agentId: string;
   context: ContextLike;
   ids: WeakMap<PageLike, string>;
@@ -36,6 +37,8 @@ export type BrowserChange = 'open' | 'close' | 'page';
 
 /** An agent's open browser as the live view sees it (view.ts). */
 export interface ViewSession {
+  personOpen?<T>(url: string, go: () => Promise<T>): Promise<T>;
+  personStep?<T>(go: () => Promise<T>): Promise<T>;
   context: ContextLike;
   active: PageLike | undefined;
   tabs: Array<{ page: PageLike; tab: string }>;
@@ -56,6 +59,8 @@ export function activePage(session: Session, open = openPages(session)): PageLik
 }
 
 export interface BrowserSessionsDeps {
+  guard?: NavGuard;
+  personHas?(agentId: string): boolean;
   paths: Pick<Paths, 'data' | 'workspace'>;
   log: Logger;
   launcher?: Launcher;
@@ -84,7 +89,7 @@ export class BrowserSessions {
   /** The agent's browser, launched when none is open; counts as use. */
   async session(agentId: string): Promise<Session> {
     const existing = this.sessions.get(agentId);
-    if (existing) { this.touch(existing); return existing; }
+    if (existing) { this.touch(existing); await this.guard(existing); return existing; }
     let launching = this.launching.get(agentId);
     if (!launching) {
       launching = this.launch(agentId).finally(() => this.launching.delete(agentId));
@@ -92,7 +97,13 @@ export class BrowserSessions {
     }
     const session = await launching;
     this.touch(session);
+    await this.guard(session);
     return session;
+  }
+
+  private async guard(session: Session): Promise<void> {
+    session.person ??= () => this.deps.personHas?.(session.agentId) ?? false;
+    await installGuard(this.deps.guard, session, session.context as unknown as RoutableContext);
   }
 
   isOpen(agentId?: string): boolean {
@@ -121,6 +132,8 @@ export class BrowserSessions {
         session.active = page;
         this.touch(session);
       },
+      personOpen: (url, go) => withPass(session, url, go),
+      personStep: (go) => asPerson(session, go),
       onScreen: (shown) => { session.shown = shown; this.touch(session); },
     };
   }

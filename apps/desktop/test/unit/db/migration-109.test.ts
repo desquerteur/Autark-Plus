@@ -16,9 +16,10 @@ test('109 numbers itself after 108, so no version is left free for a profile to 
   const db = new Db(':memory:');
   migrate(db, { until: 108 });
   assert.equal(Number(db.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`)!.value), 108);
-  migrate(db);
-  assert.equal(SCHEMA_VERSION, 109);
-  assert.deepEqual(migrate(db), { from: 109, to: 109 }, 'applied once');
+  migrate(db, { until: 109 });
+  assert.equal(Number(db.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`)!.value), 109);
+  assert.deepEqual(migrate(db), { from: 109, to: SCHEMA_VERSION });
+  assert.deepEqual(migrate(db), { from: SCHEMA_VERSION, to: SCHEMA_VERSION }, 'applied once');
 });
 
 test('the session keeps when it was folded and when the engine compacted it; the ledger\'s rows are read in the new unit', () => {

@@ -10,6 +10,7 @@
 // Owns: these three methods, their operations and the stamp. Never: confines paths, keeps history or knows what a file
 // means.
 
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import type { Dirent, Stats } from 'node:fs';
 import { chmod, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,8 +18,9 @@ import '../../../shared/api/methods-files.ts'; // the method shapes (module augm
 import type { PathEntry, PathList, PathRead, PathWritten } from '../../../shared/api/methods-files.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { selfId } from '../../devices/sync/home.ts';
-import { remotePathsOf, type PathOp } from '../../devices/sync/paths.ts';
+import { remotePathsOf, type PathCaller, type PathOp } from '../../devices/sync/paths.ts';
 import { nearPaths } from '../../files/near-paths.ts';
+import { checkNetHost, confirmHost } from '../../files/net-hosts.ts';
 import { writeAtomic } from '../../root/text-doc.ts';
 import { bad, input, onlyKeys, optId, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -137,12 +139,26 @@ export function onDevice<T>(ctx: HandlerContext, params: unknown, op: PathOp, he
   const o = input(params);
   const device = optId(o, 'device');
   const { device: _device, ...rest } = o;
-  if (device && device !== selfId(ctx.services.db)) return remotePathsOf(ctx.services).forward(device, op, rest) as Promise<T>;
+  checkNetHost(ctx.services.db, rest.path); // Before local I/O or forwarding to another PC.
+  if (device && device !== selfId(ctx.services.db)) return remotePathsOf(ctx.services).forward(device, op, rest, callerOf(ctx)) as Promise<T>;
   return here(rest);
 }
 
 export function register(table: HandlerTable): void {
+  table.add('files.allowHost', (params, ctx) => {
+    if (!ctx.scope || !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person confirms a network host.');
+    const o = input(params);
+    onlyKeys(o, ['host']);
+    return { host: confirmHost(ctx.services.db, text(o, 'host', { max: 255 }), ctx.services.clock.now()) };
+  }, PATH_RULE);
   table.add('files.readPath', (params, ctx) => onDevice(ctx, params, 'read', PATH_OPS.read), PATH_RULE);
   table.add('files.writePath', (params, ctx) => onDevice(ctx, params, 'write', PATH_OPS.write), PATH_RULE);
   table.add('files.listPath', (params, ctx) => onDevice(ctx, params, 'list', PATH_OPS.list), PATH_RULE);
+}
+
+export function callerOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): PathCaller {
+  const scope = ctx.scope;
+  if (!scope || isPersonScope(scope)) return { person: true };
+  if (scope.kind !== 'owner' || !scope.agentId) return {};
+  return { agentId: scope.agentId, agentName: ctx.services.org.get(scope.agentId)?.name };
 }

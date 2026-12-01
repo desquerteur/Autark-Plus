@@ -30,7 +30,7 @@ function at91(): Db {
 test('migrations 92–97 bring a fork profile at 91 to the official 0.3.5 schema without losing rows', () => {
   const db = at91();
   assert.deepEqual(migrate(db), { from: 91, to: SCHEMA_VERSION });
-  assert.equal(SCHEMA_VERSION, 109, 'since the 0.3.16 merge upstream 98–109 follow');
+  assert.ok(SCHEMA_VERSION >= 109, 'the 0.3.16 merge migrations and subsequent schema upgrades follow');
   assert.equal(db.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`)!.value, String(SCHEMA_VERSION));
   assert.ok(columns(db, 'split_groups').includes('parent_session'));
   assert.ok(columns(db, 'splits').includes('temperature'));

@@ -6,6 +6,8 @@
 // defaults from these definitions; validate.ts takes the known keys, the options, ranges and patterns from here.
 // Owns: the definitions, both texts and how the text is read. Never: reads or writes files, decides what applies.
 
+import { stripJsonc } from '../../shared/jsonc.ts'; // upstream 7a9d6a18: main's launcher reads settings.json before the runtime
+export { stripJsonc } from '../../shared/jsonc.ts';
 import { ONBOARDING_STEPS, TOUR_STATES, type Settings } from '../../shared/model/system.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
@@ -16,6 +18,7 @@ import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { APPEARANCE_SECTION } from './appearance-schema.ts';
 import { PERSONALITY_SECTION } from '../personality/settings-section.ts'; // AF-006
+import { SECURITY_SECTION } from './security-keys.ts';
 import { FALLBACKS_KEY } from './fallbacks-key.ts'; // AF-023
 import { humanDefault, MAX_HUMAN_MD } from '../../shared/model/agent-core.ts';
 
@@ -28,6 +31,9 @@ export const SETTINGS_SCHEMA_FILE = 'settings.schema.json';
 
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
+/** preferences.declinedLogins: the most keys kept, and the longest key (upstream 0.3.20). */
+export const DECLINED_LOGINS_MAX = 100;
+export const DECLINED_LOGIN_CHARS = 200;
 
 /** This PC's values the language and time zone defaults come from. */
 export interface PcDefaults {
@@ -111,8 +117,8 @@ export const SECTIONS: readonly SectionDef[] = [
     text('language', 'The language the agents speak with you (starts English on every PC; the AI sets it when you speak another)', 'a language code such as "en" or "de"', { pattern: PATTERNS.language, default: 'en' }),
     text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: fromPc('timezone') }),
     text('notes', 'How you want to be spoken to, kept by the AI (a language per topic, a form of address) – every agent reads it', `text up to ${NOTES_MAX} characters`, { maxLength: NOTES_MAX, default: '' }),
-    // B-085: chosen on the first run's About card; absent = whole. New hires read it into their SYSTEM.md; nothing enforces it.
-    { key: 'pcAccess', about: 'How far the team goes on its own on this PC: whole = anywhere, careful = freely in its own folders and checks with you before changes elsewhere (null: whole)', type: 'string', options: ['whole', 'careful'] },
+    // B-085 legacy: security.mode decides since 0.3.18 (bridge/sicher-1119.ts); kept so older PCs still sync it. Unread.
+    { key: 'pcAccess', about: 'Legacy, no effect: replaced by security.mode (Secure or Trust) – change that instead', type: 'string', options: ['whole', 'careful'] },
     // Owner 16.11.2026 (Settings › Security): one text for every agent, after each agent's own HUMAN.md (context/prompt-stable.ts).
     text('forEveryAgent', 'Your lines to every agent: the last part of each agent\'s instructions, after what you wrote to that agent alone (its HUMAN.md); you and the agents change it here or in Settings › Security', `text up to ${MAX_HUMAN_MD} characters, "" = none`,
       { maxLength: MAX_HUMAN_MD, default: () => humanDefault('en') }),
@@ -130,6 +136,11 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('closeToTray', 'Closing the window keeps the app and the agents running', true),
     flag('openAtLogin', 'Whether the app starts with the PC', false),
     flag('autoDownloadUpdates', 'New versions download by themselves', false),
+    flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true), // upstream 0.3.20/004ae9e4
+    // upstream 0.3.20 (24.11.2026): "Not here" on a found plan login holds on every PC of the company – this list travels with the settings sync.
+    { key: 'declinedLogins', about: 'Plan logins you said "Not here" to (accounts › Found); the list holds on all your PCs – "Use" or "Add again" takes one out', type: 'array',
+      allowed: `a list of up to ${DECLINED_LOGINS_MAX} login keys such as "codex:default", or [] (none)`, default: [],
+      schema: { maxItems: DECLINED_LOGINS_MAX, items: { type: 'string', minLength: 1, maxLength: DECLINED_LOGIN_CHARS } } },
   ] },
   APPEARANCE_SECTION, // AF-010/AF-008: look and layout (appearance-schema.ts)
   { key: 'notifications', title: 'Notifications (to-dos for you, blockers and important messages always arrive)', keys: [
@@ -163,9 +174,8 @@ export const SECTIONS: readonly SectionDef[] = [
     clock('workEnd', 'End of your working hours (after workStart)', DEFAULT_DAY_SETTINGS.workEnd),
     int('bufferMin', 'Minutes between planned blocks', 0, MAX_BUFFER_MIN, DEFAULT_DAY_SETTINGS.bufferMin),
     flag('autoPlan', 'A plan of the day every morning', DEFAULT_DAY_SETTINGS.autoPlan),
-    clock('planAt', 'When the morning plan is made', DEFAULT_DAY_SETTINGS.planAt),
+    clock('planAt', 'When the morning plan is made; from workEnd until then the PC stays awake while agent work is queued (with preferences.keepPcAwake)', DEFAULT_DAY_SETTINGS.planAt),
     flag('aiHelps', 'My day: the AI tidies, sorts and prepares', DEFAULT_DAY_SETTINGS.aiHelps),
-    flag('keepAwake', 'The screen stays on while agents work, and the PC awake while agent work is queued after working hours', DEFAULT_DAY_SETTINGS.keepAwake),
     flag('agentLane', 'The agents\' scheduled runs show in My day\'s calendar', DEFAULT_DAY_SETTINGS.agentLane),
   ] },
   { key: 'calendar', title: 'Calendar – your own Google client (calendars are connected with the tool calendar.connect)', optional: true, keys: [
@@ -194,6 +204,7 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('includeDiagnostics', 'Unused since B-078: every report carries the end of the app\'s log, redacted', true),
     text('githubRepo', 'Autark-Plus: the GitHub repository Report issue files into (absent = desquerteur/Autark-Plus)', 'owner/name', { maxLength: 140 }),
   ] },
+  SECURITY_SECTION,
   { key: 'library', title: 'Public skill library (library.openautark.com)', keys: [
     flag('publish', 'Skills and notes worth sharing go to the public library (free for everyone, no sign-in), after the checks find nothing internal or secret', true),
   ] },
@@ -363,7 +374,7 @@ function keySchema(def: KeyDef, pc: PcDefaults): Plain {
   const value = defaultOf(def, pc);
   const nullable = value === undefined;
   if (def.type === 'array') {
-    Object.assign(out, { type: 'array', ...(def.options ? { items: { enum: def.options }, uniqueItems: true } : {}) });
+    Object.assign(out, { type: nullable ? ['array', 'null'] : 'array', ...(def.options ? { items: { enum: def.options }, uniqueItems: true } : {}) });
   } else {
     out.type = nullable ? [def.type, 'null'] : def.type;
     if (def.options && def.type !== 'boolean') out.enum = nullable ? [...def.options, null] : def.options;
@@ -406,36 +417,7 @@ export function schemaText(pc: PcDefaults): string {
   };
   return `${JSON.stringify(schema, null, 2)}\n`;
 }
-
 // ---------------------------------------------------------------- reading the text
-
-/** The text without comments (// and /* *\/) and trailing commas – plain JSON (strings are never touched). */
-export function stripJsonc(text: string): string {
-  const out: string[] = [];
-  let last = -1; // index in `out` of the last piece that is not white space
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (char === '"') {
-      let end = i + 1;
-      while (end < text.length && text[end] !== '"' && text[end] !== '\n') end += text[end] === '\\' ? 2 : 1;
-      out.push(text.slice(i, end + 1));
-      last = out.length - 1;
-      i = end;
-    } else if (char === '/' && text[i + 1] === '/') {
-      const end = text.indexOf('\n', i);
-      i = (end < 0 ? text.length : end) - 1;
-    } else if (char === '/' && text[i + 1] === '*') {
-      const end = text.indexOf('*/', i + 2);
-      out.push(' ');
-      i = end < 0 ? text.length : end + 1;
-    } else {
-      if ((char === '}' || char === ']') && last >= 0 && out[last] === ',') out[last] = ' ';
-      out.push(char);
-      if (char !== ' ' && char !== '\n' && char !== '\r' && char !== '\t') last = out.length - 1;
-    }
-  }
-  return out.join('');
-}
 
 /** The file's sections, or why the whole file cannot be used. */
 export function parseText(text: string): { data?: Plain; whole?: string } {

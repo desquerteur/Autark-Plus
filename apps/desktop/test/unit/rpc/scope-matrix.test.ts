@@ -15,6 +15,7 @@ import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
 
 /** Owner-only methods and why they stay on the PC. Adding an owner-only method means adding it here. */
 const PC_LOCAL: Record<string, string> = {
+  'security.saveTrustAgreement': 'local owner transport; handler requires a named active agent in Trust AI mode (not a person or launch token)',
   'system.resources': 'PC diagnostics',
   'system.restartReadiness': 'desktop updater',
   'system.prepareRestart': "desktop updater – main's own link only (16.11.2026)",

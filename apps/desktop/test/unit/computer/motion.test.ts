@@ -53,7 +53,7 @@ function rig(options: { hub?: boolean } = {}) {
     async idleSeconds() { return 60; },
   } as Host;
   const hub = new PointerHub({ now: () => now });
-  const services = options.hub ? (() => ({ pointers: hub, settings: { get: () => ({ profile: { name: 'Lukas' } }) } }) as unknown as RuntimeServices) : undefined;
+  const services = () => ({ security: { current: () => ({ mode: 'trust' }) }, ...(options.hub ? { pointers: hub, settings: { get: () => ({ profile: { name: 'Lukas' } }) } } : {}) }) as unknown as RuntimeServices;
   const computer = new ComputerService({
     host, supervisor: { spawn: () => { throw new Error('no processes in tests'); } }, resourcesDir: '/r', log: new MemoryLogger(), helper, platform: 'win32', now: () => now, services,
   });

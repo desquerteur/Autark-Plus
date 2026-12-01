@@ -13,7 +13,10 @@
 // pageshow, online, a push, the Android app's `resume`, the iPhone shell's new channel – autarkResume),
 // checkAlive connects a socket that is not open at once (replacing an attempt older than 8 s, whose timer a sleeping phone froze)
 // and gives an open one 3 s to answer `session.info`, else replaces it as half-open. refresh()
-// (pull-down) does the same and reloads everything once a live socket answers.
+// (pull-down) does the same and reloads everything once a live socket answers. A call made while not open waits up to
+// 8 s for the connection (rpc-queue.ts; the desktop window's before its runtime first answered: until it does), then
+// rejects 'unavailable' with NOT_SENT – none of it went out (upstream D6, 19.11.; ported to Plus with upstream 0c345c92
+// "quiet reconnect" 27.11.2026: such a failure, like LOST_TEXT, is never a toast of its own – rpc-error.ts connectionFailure).
 // Owns: framing, request ids, the event fan-out, connection status, the socket's liveness check.
 // Never: holds app state (see store.ts) or retries calls itself (callers decide; effects
 // must never be blindly repeated).
@@ -27,12 +30,14 @@ import { hostedShell } from '../pwa/hosted.ts';
 import { onNative } from '../pwa/native-port.ts';
 import { bridge, platform } from './platform.ts';
 import { RefusalMemory } from './refusal.ts';
-import { RpcError } from './rpc-error.ts';
+import type { Refusal } from './refusal.ts';
+import { CallQueue } from './rpc-queue.ts';
+import { LOST_TEXT as LOST, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError } from './rpc-error.ts';
 import { readToken } from './rpc-token.ts';
 import { RuntimeEpochs, requestPort } from './runtime-port.ts';
 import type { PortHost } from './runtime-port.ts';
 
-export { RpcError, errorText } from './rpc-error.ts';
+export { RpcError, connectionFailure, errorText } from './rpc-error.ts';
 export type ConnectionStatus = 'connecting' | 'open' | 'closed';
 
 interface Pending {
@@ -47,11 +52,11 @@ interface Transport {
 }
 
 const status = signal<ConnectionStatus>('connecting');
-/** Close code of the last socket the runtime refused (4401) or revoked (4403); null once it answers. */
-const refused = signal<4401 | 4403 | null>(null);
+/** Close code of the last socket the runtime refused (4401), revoked (4403) or did not know (4404); null once it answers. */
+const refused = signal<Refusal | null>(null);
 const refusals = new RefusalMemory();
 const pending = new Map<number, Pending>();
-const queue: RpcRequest[] = []; // requests issued while not connected
+const queue = new CallQueue(); // requests issued while not connected (each waits up to QUEUE_LIMIT_MS)
 const listeners = new Map<string, Set<(data: unknown) => void>>();
 const topics = new Set<Topic>();
 let transport: Transport | null = null;
@@ -65,7 +70,12 @@ let attemptAt = 0;
 let giveUp: (() => void) | null = null; // ends the current socket attempt now
 let probing = false; // one liveness probe at a time
 let reloadOnAnswer = false; // refresh(): the probe's answer reloads everything
+let everOpen = false; // the connection was open once in this page life
 const OPEN_LIMIT = 8_000;
+/** A pending call's error when the connection went away under it (the status line says the rest, never as a line of its own). */
+export const LOST_TEXT = LOST;
+/** A queued call's error after QUEUE_LIMIT_MS without a connection (also never a line of its own: rpc-error.ts connectionFailure). */
+export const NOT_SENT = platform === 'desktop' ? NOT_SENT_DESKTOP : NOT_SENT_PHONE;
 const epochs = new RuntimeEpochs();
 
 function handleFrame(raw: unknown): void {
@@ -94,8 +104,9 @@ function handleFrame(raw: unknown): void {
 function onOpen(next: Transport): void {
   transport = next;
   status.value = 'open';
+  everOpen = true;
   if (topics.size) next.send({ id: nextId++, method: 'events.subscribe', params: { topics: [...topics] } });
-  for (const request of queue.splice(0)) next.send(request);
+  for (const request of queue.take()) next.send(request);
   emitLocal('rpc.open');
 }
 
@@ -103,7 +114,7 @@ function onClosed(): void {
   if (!transport && status.value === 'closed') return;
   transport = null;
   status.value = 'closed';
-  const error = new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' });
+  const error = new RpcError({ code: 'unavailable', message: LOST_TEXT });
   for (const [id, entry] of pending) { pending.delete(id); entry.reject(error); }
   scheduleReconnect();
 }
@@ -248,7 +259,8 @@ function call<M extends MethodName>(method: M, params?: ParamsOf<M>): Promise<Re
     if (transport && status.value === 'open') {
       try { transport.send(request); } catch (error) { pending.delete(id); reject(error); }
     } else {
-      queue.push(request);
+      const expired = () => { if (pending.delete(id)) reject(new RpcError({ code: 'unavailable', message: NOT_SENT })); };
+      queue.add(request, platform !== 'desktop' || everOpen ? expired : undefined); // a desktop cold start waits
     }
   });
 }

@@ -13,7 +13,7 @@
 // the recycle bin once it has ended (company-remove.ts, 16.11.2026).
 // B-080: the host op app.install reaches the updater wiring (installFile), and a start with a window sets up the desktop
 // broker where it is missing (broker-setup.ts). B-081: the side tabs' Pin picker and the AI cursor over the screen (screen-cursor.ts).
-// 18.11.2026: the floating to-do button (float-bar*.ts; the first company only).
+// 18.11.2026: the floating to-do button (float-bar*.ts; 26.11.: the company holding bubble-owner.ts's lock).
 // Owns: constructing and connecting the main-side modules. Never: business logic (runtime),
 // UI decisions (renderer), long work on the main thread.
 
@@ -35,6 +35,7 @@ import { hiddenWindows } from './hidden-windows.ts';
 import { HostServices } from './host-services.ts';
 import { registerIpc } from './ipc.ts';
 import { applyLauncher, launcherDeps } from './launcher-tasks.ts';
+import { pcKeepAwakeFor } from './keep-awake.ts'; // upstream 0.3.20: no standby on mains power
 import { setupBroker } from './broker-setup.ts'; // B-080
 import { armDueStart } from './launcher-windows.ts';
 import { RunStateMarks } from './launcher.ts';
@@ -48,7 +49,7 @@ import { MediaArm } from './security.ts';
 import { sessionEnded, watchSessionEnd } from './session-end.ts';
 import { guardAllContents, installSessionGuards } from './session-guards.ts';
 import { SettingsView, changedPreferences } from './settings-view.ts';
-import { quitSteps, runShutdown } from './shutdown.ts';
+import { beforeDesktopQuit } from './shutdown.ts';
 import { AppTray } from './tray.ts';
 import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates, updateFromElsewhere } from './updates-wiring.ts';
 import { plusDesktop } from './plus-desktop.ts'; // Autark-Plus: AF-014 Explorer entry, AF-019 update source
@@ -65,6 +66,7 @@ import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
 import { ScreenCursor, electronCursorOverlays } from './screen-cursor.ts'; // B-081
 import { loadWindowState, saveWindowState } from './window-state.ts';
 import { startFloatBar } from './float-bar-window.ts'; // owner 18.11.2026: the floating to-do button
+import { bubbleLockAddress, holdBubbleLock, type BubbleLock } from './bubble-owner.ts'; // upstream 26.11.2026: one bubble per person, the company with the lock
 
 export interface DesktopOptions {
   background: boolean; // started at sign-in or by the launcher: tray + runtime, no window
@@ -260,11 +262,17 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
 
   // ---------------------------------------------------------------- updates
+  let updateQuitLine: string | undefined;
+  const quitForHelper = (launch: { quitReadyLine?: string }): void => {
+    // before-quit runs inside app.quit(). Do not leave the attempt attached to a later ordinary quit.
+    updateQuitLine = launch.quitReadyLine;
+    try { app.quit(); } finally { updateQuitLine = undefined; }
+  };
   let updater = inactiveUpdater();
   let updaterLoaded = false;
   if (app.isPackaged && !testMode) { // F25: every company has its updater (one install for all; the helper starts the one that pressed Update again)
     try {
-      updater = await loadUpdater(line => log.line(line), companyArgs(company));
+      updater = await loadUpdater(quitForHelper, line => log.line(line), companyArgs(company));
       updaterLoaded = true;
     } catch (error) {
       log.line(`updater not available: ${errorText(error)}`); // the app still starts, without updates
@@ -288,7 +296,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       start: () => link.start(),
     },
     source: plus.source, saveSource: plus.saveSource, // AF-019: Settings › Updates
-    install: { pid: process.pid, exe: process.execPath, appImage: process.env.APPIMAGE, logs: paths.logs, quit: () => app.quit(), args: companyArgs(company) }, // B-080: installFile
+    install: { pid: process.pid, exe: process.execPath, appImage: process.env.APPIMAGE, logs: paths.logs, quit: quitForHelper, args: companyArgs(company) }, // B-080: installFile
     publish: state => {
       renderer.send(IPC.updateState, state);
       link.event('update.state', state);
@@ -305,9 +313,11 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const launcher = launcherDeps(app, { platform, testMode, name: productName, company, dataDir: paths.data, log: line => log.line(line) });
   // B-080: where the desktop broker is still missing, a start with a window asks Windows once for it (broker-setup.ts)
   setupBroker({ platform, packaged: app.isPackaged, testMode, background: options.background, root: paths.root, exe: process.execPath, log: line => log.line(line), report: setup => link.event('broker.setup', setup) }); // F03: how it ended, for the computer tools
+  const pcAwake = pcKeepAwakeFor({ powerSaveBlocker, powerMonitor }, settings.preferences().keepPcAwake, line => log.line(line)); // upstream 0.3.20: no standby on mains power (keep-awake.ts)
   settings.onChange((next, previous) => {
     const changed = changedPreferences(next, previous);
     const prefs = settings.preferences();
+    pcAwake.setSwitch(prefs.keepPcAwake);
     if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) retitle();
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
     if (changed.includes('openAtLogin')) void applyLauncher(prefs.openAtLogin, launcher); // B-044: "Keep agents running"
@@ -335,7 +345,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
   appWindow = mainWindow;
   workspaceBrowser = new WorkspaceBrowser(() => mainWindow.browserWindow, { // tabs and panels survive restarts
-    onTab: (id, contents) => sideDriver.tab(id, contents), // B-055 F1
+    onTab: (id, contents) => sideDriver.tab(id, contents), guard: sideDriver.guardHooks(), // B-055 F1
     keep: id => caster.watched(id), // B-076: a page watched from another PC or a phone stays loaded
     pick: (id, on) => void sideDriver.pick(id, on), // B-081: the Pin button – the tab's element picker (side-driver/pick-script.ts)
     tabsFile: path.join(paths.data, 'side-tabs.json'),
@@ -398,45 +408,33 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, sessionEnded(runMarks, log), line => log.line(line)); // B-080 wave 3: and one main.log line at once
 
   // ---------------------------------------------------------------- graceful quit
-  let quitDone = false;
-  const shutdownSteps = () => quitSteps({
-    drained: desktopUpdates.draining,
-    flushDrafts: () => renderer.prepareRestart(3000),
-    disposeUpdates: () => desktopUpdates.dispose(),
-    stopRuntime: () => link.stop('quit'),
-    releasePower: () => host.releaseAll(),
-    destroyTray: () => tray.destroy(),
-  });
-  app.on('before-quit', event => {
-    if (desktopUpdates.blockFailedUpdateQuit()) {
-      event.preventDefault();
-      log.line('update quit cancelled: installer did not start');
-      return;
-    }
-    if (quitDone) return;
-    event.preventDefault();
-    if (quitting) return;
-    quitting = true;
-    runMarks.quit(desktopUpdates.draining ? 'update' : 'person'); // tray Quit, menu, window close and the update install alike
-    // 18.11.2026: one step that throws (a window already gone) left `quitting` set and the app unable to quit or update
-    for (const step of [() => workStop.dispose(), () => screenCursor.dispose(), () => floatBar?.close(), () => hidden.dispose(), () => workspaceBrowser?.dispose()]) {
-      try { step(); } catch (error) { log.line(`quit step failed: ${(error as Error).message}`); }
-    }
-    log.line('quitting');
-    const keepRunning = settings.preferences().openAtLogin;
-    void runShutdown(shutdownSteps(), { log: line => log.line(line) })
-      .then(() => armDueStart(keepRunning, runMarks.by, launcher)) // B-044: next-due.json is settled now (runtime stopped)
-      .finally(() => {
-        quitDone = true;
-        log.close();
-        app.quit();
-      });
-  });
+  app.on('before-quit', beforeDesktopQuit({
+    blockFailedUpdateQuit: () => desktopUpdates.blockFailedUpdateQuit(),
+    begin: () => { quitting = true; runMarks.quit(desktopUpdates.draining ? 'update' : 'person'); },
+    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()], // the bubble goes before its lock
+    commitDrainedQuit: () => desktopUpdates.commitDrainedQuit(),
+    quitReadyLine: () => updateQuitLine,
+    actions: () => ({
+      flushDrafts: () => renderer.prepareRestart(3000),
+      disposeUpdates: () => desktopUpdates.dispose(),
+      stopRuntime: () => link.stop('quit'),
+      releasePower: () => { pcAwake.dispose(); return host.releaseAll(); },
+      destroyTray: () => tray.destroy(),
+    }),
+    armDueStart: () => armDueStart(settings.preferences().openAtLogin, runMarks.by, launcher),
+    quit: () => app.quit(), exit: () => app.exit(0), log,
+  }));
 
   nativeUpdater.on('before-quit-for-update', () => desktopUpdates.markUpdateQuit());
 
-  let floatBar: ReturnType<typeof startFloatBar> | null = null; // one per PC: the first company's (not in a test profile: its global shortcut, one window); after the main page (background: at once)
-  function startFloat(): void { if (!company && !testMode && !floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), log: line => log.line(line), open: request => { mainWindow.show(); renderer.sendWhenLoaded(IPC.navigate, request); } }); } if (options.background) startFloat();
+  let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once)
+  function startFloat(): void { // macOS and others: no lock address, the first company alone as before (bubble-owner.ts)
+    if (testMode || bubbleLock) return;
+    const address = bubbleLockAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
+    if (!address) { if (!company) openFloat(); return; }
+    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, log: line => log.line(line) });
+  }
+  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), log: line => log.line(line), open: request => { mainWindow.show(); renderer.sendWhenLoaded(IPC.navigate, request); } }); } if (options.background) startFloat();
   // ---------------------------------------------------------------- go
   runtimeHost.start();
   tray.create();

@@ -30,6 +30,14 @@ test('pickFolder: restore answers the chosen folder; cancel answers null; only t
   assert.ok(!folderDialogOptions('restore').properties.includes('multiSelections'));
 });
 
+test('Security: choose a team folder without losing Plus agent and project pickers', async () => {
+  const chosen = dialog({ canceled: false, filePaths: [root] });
+  assert.equal(await pickFolder('security', chosen.deps), root);
+  assert.deepEqual(chosen.seen[0], { title: 'Choose a folder for your team', buttonLabel: 'Choose folder', properties: ['openDirectory'] });
+  assert.equal(folderPurpose('agent'), 'agent');
+  assert.equal(folderPurpose('project'), 'project');
+});
+
 test('AF-018: the project purpose shows a plain folder dialog named for adding a project', async () => {
   const chosen = dialog({ canceled: false, filePaths: [root] });
   assert.equal(await pickFolder('project', chosen.deps), root);

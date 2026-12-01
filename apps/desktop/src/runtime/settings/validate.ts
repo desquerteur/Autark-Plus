@@ -7,6 +7,7 @@
 // (JSON has no undefined, so null is how clients clear a field) sets a key back to its default, as settings.json and a
 // restart read it, and removes a key that has none.
 
+import { validateSecurity } from './security-keys.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
@@ -17,7 +18,7 @@ import { validateRouting } from '../routing/uses-settings.ts';
 import { validateLifecycle } from '../knowledge/lifecycle-settings.ts';
 import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
-import { MAX_HINTS, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
+import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, MAX_HINTS, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 import { validatePersonality } from '../personality/settings-section.ts'; // AF-006
 import { validateAppearance } from './appearance-schema.ts'; // AF-010/AF-008
 
@@ -121,6 +122,7 @@ const GOOGLE_CLIENT_ID = new RegExp(PATTERNS.googleClientId);
 
 /** Validates a complete Settings object (after merging). Throws WorkforceError('bad_request'). */
 export function validateSettings(s: Settings): void {
+  if (s.security !== undefined) validateSecurity(s.security, bad);
   const p = s.profile;
   str(p.name, 'profile.name');
   str(p.company, 'profile.company', 200);
@@ -139,7 +141,11 @@ export function validateSettings(s: Settings): void {
   oneOf(ui.dictationSend ?? 'off', 'preferences.dictationSend'); // AF-017
   intIn(ui.sidebarWidth, 'preferences.sidebarWidth');
   intIn(ui.workspaceWidth, 'preferences.workspaceWidth');
-  for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'closeToTray', 'openAtLogin', 'autoDownloadUpdates'] as const) boolean(ui[key], `preferences.${key}`);
+  for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'closeToTray', 'openAtLogin', 'autoDownloadUpdates', 'keepPcAwake'] as const) boolean(ui[key], `preferences.${key}`);
+  if (ui.declinedLogins !== undefined && (!Array.isArray(ui.declinedLogins) || ui.declinedLogins.length > DECLINED_LOGINS_MAX
+    || ui.declinedLogins.some((key) => typeof key !== 'string' || !key || key.length > DECLINED_LOGIN_CHARS || /[\u0000-\u001f]/.test(key)))) {
+    bad('preferences.declinedLogins', `a list of up to ${DECLINED_LOGINS_MAX} login keys such as "codex:default"`);
+  }
   validateAppearance(s.appearance); // AF-010/AF-008
 
   const n = s.notifications;
@@ -213,5 +219,5 @@ function validateDay(day: NonNullable<Settings['day']>): void {
   for (const key of ['workStart', 'workEnd', 'planAt'] as const) if (typeof day[key] !== 'string' || !HHMM.test(day[key])) bad(`day.${key}`, 'a time as "HH:MM"');
   if (clockMinutes(day.workStart)! >= clockMinutes(day.workEnd)!) bad('day.workEnd', 'a time after day.workStart');
   intIn(day.bufferMin, 'day.bufferMin');
-  for (const key of ['autoPlan', 'aiHelps', 'keepAwake', 'agentLane'] as const) boolean(day[key], `day.${key}`);
+  for (const key of ['autoPlan', 'aiHelps', 'agentLane'] as const) boolean(day[key], `day.${key}`);
 }

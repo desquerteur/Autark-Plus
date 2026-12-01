@@ -2,8 +2,9 @@
 // Claude Code: its official native installer (code.claude.com/docs/en/setup, ported from legacy
 // accounts.cjs). Codex: its official standalone installer first (chatgpt.com/codex/install.ps1 on
 // Windows → %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe, install.sh elsewhere → ~/.local/bin;
-// CODEX_NON_INTERACTIVE=1 and redirected stdio answer every prompt "no"); `npm i -g @openai/codex` only
-// when that route failed and npm exists. A route counts once the finder sees the CLI (fresh PATH).
+// CODEX_NON_INTERACTIVE=1 and redirected stdio answer every prompt "no"); `npm i -g @openai/codex@latest` only
+// when that route failed and npm exists – the same command updates a Codex in npm's global folder (engines/cli-update.ts,
+// upstream 0.3.18). A route counts once the finder sees the CLI (fresh PATH).
 // AF-024: Gemini CLI has no standalone installer – Google's documented way is `npm install -g @google/gemini-cli`
 // (Node.js 20 or newer); without npm the error says so.
 // #28: Grok Build: its official installer (x.ai/cli/install.ps1 / install.sh → ~/.grok/bin), `npm i -g @xai-official/grok`
@@ -28,7 +29,7 @@ import type { InstallableCli } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { pwshDir } from '../engines/wf-shim.ts';
 
-const NPM_PACKAGES = { codex: '@openai/codex', 'gemini-cli': '@google/gemini-cli', 'grok-cli': '@xai-official/grok' } as const;
+const NPM_PACKAGES = { codex: '@openai/codex@latest', 'gemini-cli': '@google/gemini-cli', 'grok-cli': '@xai-official/grok' } as const;
 export const INSTALL_FAILED: Readonly<Record<InstallableCli, string>> = {
   claude: 'Could not install Claude Code. Check your connection and try again.',
   codex: 'Could not install Codex. Check your connection and try again.',

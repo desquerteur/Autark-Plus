@@ -20,6 +20,8 @@ export interface SecretInfo {
   label: string; // "Company Visa", "YouTube login"
   kind: 'api_key' | 'password' | 'card' | 'token' | 'note' | 'totp' | 'text'; // X05: totp = a 2FA setup key (fills the current code), text = a group's non-secret part
   hint?: string; // e.g. last 4 digits
+  /** Local status only: this PC cannot open the stored value. Its ciphertext is kept until replaced. */
+  unreadable?: true;
   /** 29.10.2026: the site it was saved from ("Saved from example.com") – provenance only, never a restriction; X05: a group's field shows the GROUP's. */
   source?: string;
   /** Owner 29.10.2026 (a catalog like a skill): the route (area) whose file <data>/secrets/<route>.md lists it – always set by the vault (optional for simple fakes); X05: a group's field shows the GROUP's. */
@@ -135,6 +137,8 @@ export interface SecretImportSummary {
   unchanged: number;
   differing: number;
   skipped: number;
+  /** 0.3.20 (feedback 9A50C098): every entry not imported, by name with the reason – never a value; at most 50 (the counts cover all). */
+  notImported?: Array<{ name: string; reason: string; outcome: 'skipped' | 'failed' }>;
   /** Not stored, or stored only in part (a login whose unreadable 2FA key was left out also counts in added). */
   failed: number;
   /** 04.11.2026: new entries that came with their own description (the app's export) – the review leaves them; absent when none. */

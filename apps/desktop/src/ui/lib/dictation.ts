@@ -32,6 +32,7 @@ import { functionCandidates } from '../../shared/model/providers.ts';
 import { useValue } from '../../shared/model/models-uses.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { languageHint } from '../../shared/voice/conversation.ts';
+import { pcmHasVoice } from '../../shared/voice/voiced.ts';
 import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
 import { pullPercent, running } from '../settings/speech-models-text.ts';
 import { speechPulls, watchSpeechPulls } from '../settings/speech-models.ts';
@@ -142,7 +143,7 @@ type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 /** A piece's file as it goes up: a WAV, or Ogg Opus once the plan hears this page (see the header). */
 interface TakeFile { blob: Blob; name: string }
 
-interface TakePiece { file: Promise<TakeFile>; lengthMs: number; stored: Promise<Stored>; tried: boolean; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'> }
+interface TakePiece { file: Promise<TakeFile>; lengthMs: number; stored: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'> }
 
 interface Take {
   mic: Microphone | null;
@@ -267,7 +268,7 @@ export class Dictation {
 
   private addPiece(take: Take, piece: Piece, hear: boolean): void {
     const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
-    const entry: TakePiece = { file, lengthMs: piece.ms, stored: file.then(({ blob, name }) => this.store(blob, name, piece.ms, take.options.owner)), tried: false };
+    const entry: TakePiece = { file, lengthMs: piece.ms, stored: file.then(({ blob, name }) => this.store(blob, name, piece.ms, take.options.owner)), tried: false, ...(pcmHasVoice(piece.pcm) ? {} : { voiceless: true as const }) };
     take.pieces.push(entry);
     if (hear) this.queue(take, entry);
   }
@@ -310,6 +311,8 @@ export class Dictation {
   private async hearPiece(take: Take, piece: TakePiece): Promise<void> {
     if (take.cancelled || piece.tried) return;
     piece.tried = true;
+    // Check raw PCM before any format conversion reaches a recognizer; keep() still retains the recording.
+    if (piece.voiceless) { piece.heard = { text: '' }; this.tell(take, { ms: piece.lengthMs, text: '' }); return; }
     const stored = await piece.stored;
     if (!('ref' in stored)) {
       piece.error = 'error' in stored ? stored.error : new Error('The connection is down: the recording uploads once it is back.');
@@ -402,7 +405,7 @@ export function dictationNote(): string | undefined {
 /** This page's dictation: the browser's microphone, the app's rpc, held pieces in this page's IndexedDB. */
 export const dictation = new Dictation({
   problem: recordingProblem,
-  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: BLOCK_MS }),
+  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true }),
   upload: (blob, name) => uploadRef(blob, name),
   transcribe: (params) => rpc.call('voice.transcribe', params),
   now: () => Date.now(),

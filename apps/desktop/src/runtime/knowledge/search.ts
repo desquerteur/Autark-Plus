@@ -5,10 +5,11 @@
 
 import { createHash } from 'node:crypto';
 import type { KnowledgeHit, KnowledgeItem, KnowledgeQuery } from '../../shared/model/knowledge.ts';
-import { passes } from './acl.ts';
+import { passes, visibleToReader } from './acl.ts';
 import { savedText } from './age.ts';
 import type { MemoryVectors } from './memory-follow.ts';
-import { MEMORY_ENTRY, isEntryName, itemOfEntry, type MemoryTree } from './memory-tree.ts';
+import { MEMORY_ENTRY, isEntryName, itemOfEntry, scopeOfPath, type MemoryTree } from './memory-tree.ts';
+import { SCAN_MAX } from './memory-scan.ts';
 import { foldText } from './normalize.ts';
 import { exactId, expandQuery } from './query-rewrite.ts';
 import type { WordDoc, WordIndex } from './words.ts';
@@ -47,7 +48,13 @@ export function vectorWhy(item: KnowledgeItem, now: number, zone: string | undef
  * through its filters; undefined when the embedder found nothing with a note or has embedded nothing yet (then the words decide).
  */
 export async function vectorHits(vectors: MemoryVectors, tree: MemoryTree, query: KnowledgeQuery, text: string, folders: readonly string[], limit: number, now: number, zone: string | undefined): Promise<KnowledgeHit[] | undefined> {
-  const places = folders.filter((folder) => !folder || tree.exists(folder)).map((folder) => (folder ? `${MEMORY_ENTRY}/${folder}` : MEMORY_ENTRY));
+  // Give the vector ranker allowed files, not a broad folder followed by post-limit filtering.
+  // Use the same bounded tree scan as word search; never fall back to an unrestricted vector query.
+  const places = query.readerAgentId === undefined
+    ? folders.filter((folder) => !folder || tree.exists(folder)).map((folder) => (folder ? `${MEMORY_ENTRY}/${folder}` : MEMORY_ENTRY))
+    : (await tree.filesAsync(folders, SCAN_MAX))
+      .filter(({ rel }) => visibleToReader(scopeOfPath(rel), query.readerAgentId))
+      .map(({ rel }) => `${MEMORY_ENTRY}/${rel}`);
   if (!places.length) return [];
   const found = await vectors.search({ query: text, in: places, k: Math.min(limit * 3, 100) });
   if (!found.hits.length && (found.note || found.searched.embeddedFiles === 0)) return undefined; // the embedder is in trouble or has not got there yet

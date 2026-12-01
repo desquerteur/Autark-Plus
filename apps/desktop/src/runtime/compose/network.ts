@@ -4,6 +4,7 @@
 // browser live view, the media library, agent export/backup and chat bridges (telegram.connect).
 // Owns: wiring and the small system/restart adapter (B-080: it keeps an update's version for the next start). Never: business logic.
 
+import type { NavGuard } from '../browser/nav-guard.ts';
 import os from 'node:os';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ResourceState, RuntimeUsage, SystemInfo } from '../../shared/model/system.ts';
@@ -17,6 +18,7 @@ import { importV7 } from '../db/import-v7.ts';
 import { createPolicyApi } from '../routing/policies.ts';
 import { RpcServer } from '../rpc/server.ts';
 import { HttpServer } from '../http/server.ts';
+import { DEFAULT_PORT, bindHostFor } from '../http/listen.ts';
 import type { PeerMode, PeerServer } from '../http/peer-server.ts';
 import { FeedbackService } from '../feedback/service.ts';
 import { Onboarding } from '../onboarding/service.ts';
@@ -37,6 +39,7 @@ export interface NetworkOptions {
   core: Core;
   staticDir: string;
   launchToken: string;
+  personToken?: string;
   startedAt: number;
   /** Fixed port (tests: 0 = ephemeral). Default from settings/47811. */
   port?: number;
@@ -74,7 +77,7 @@ export function createNetwork(options: NetworkOptions): Network {
   s.pointers = new PointerHub({ bus: s.bus, now: () => s.clock.now() }); // B-055: named pointers (browsers, screens)
   const computer = new ComputerService({ host: s.host, supervisor: core.supervisor, resourcesDir: s.paths.resources, log: s.log, services });
   followBrokerSetup(s.bus); // F03: how the desktop broker's setup at the app's start ended (main/broker-setup.ts)
-  const browser = new BrowserService({ paths: s.paths, log: s.log });
+  const browser = new BrowserService({ paths: s.paths, log: s.log, guard: navGuardOf(services) });
   startBrowserView(services, browser); // the person's live view of agent browsers (rpc browser.*)
   registerSideView(core.mesh, services); // B-076: this PC's side-browser tabs for the owner's other PCs (mesh side.*)
   const devices = createDevices({
@@ -158,11 +161,8 @@ export function createNetwork(options: NetworkOptions): Network {
   const rpc = new RpcServer({ services, extras: () => extras, log: s.log });
   const http = new HttpServer({
     services, rpc, mcp: core.mcp, pwa: devices.pwa, pairing: devices.http, mesh: core.mesh,
-    staticDir: options.staticDir, launchToken: options.launchToken, log: s.log,
-    bind: () => {
-      const bind = s.settings.get().pwa.bind;
-      return { host: bind === 'localhost' ? '127.0.0.1' : '0.0.0.0', port: options.port ?? 47811 };
-    },
+    staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, log: s.log,
+    bind: () => ({ host: bindHostFor(s.settings.get().pwa.bind), port: options.port ?? DEFAULT_PORT }),
     peerMode: () => options.peer ?? s.settings.get().devices.peer,
   });
   const listen = http.listen.bind(http);
@@ -190,5 +190,13 @@ export function runtimeUsage(mark: { cpuMs: number; uptimeMs: number }, vectors:
   return {
     pid: process.pid, rssMb: mb(memory.rss), heapUsedMb: mb(memory.heapUsed), heapTotalMb: mb(memory.heapTotal), externalMb: mb(memory.external), cpuMs: Math.round(cpuMs), uptimeMs: Math.round(uptimeMs),
     cpuPercent: Math.round(cpuPercent * 10) / 10, vectorWorkers: vectors.workers, vectorIndexMb: mb(vectors.bytes),
+  };
+}
+
+export function navGuardOf(services: () => Pick<RuntimeServices, 'security'>): NavGuard {
+  const security = () => { try { return services().security; } catch { return undefined; } };
+  return {
+    active: () => { const now = security()?.current(); return now?.mode === 'secure' && now.web !== 'yes'; },
+    open: (agentId, site) => security()?.check({ agentId, capability: 'web', site, fingerprint: '' }) === 'open',
   };
 }

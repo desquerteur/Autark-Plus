@@ -30,7 +30,7 @@ import { accounts, usage } from '../lib/store.ts';
 import { PROVIDER_NAMES } from '../settings/providers.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { countdown, fiveHourOf, leftOf, nextCredit, railWait, resetCount, resetsAvailableText, windowLabel } from '../lib/limits.ts';
+import { countdown, fiveHourOf, leftOf, nextCredit, quotaLabel, railWait, resetCount, resetsAvailableText, windowLabel } from '../lib/limits.ts';
 import { AccountAvatar } from '../lib/account-avatar.tsx';
 import { kindText } from '../lib/account-face.ts';
 import { USAGE_REFRESH_MS, refreshUsage } from '../lib/usage-refresh.ts';
@@ -84,6 +84,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
   const limits = entry.limits;
   const now = Date.now();
   const resets = resetCount(limits?.resets);
+  const quota = quotaLabel(limits, now); // upstream 24.11.2026: an exhausted plan says until when
   const name = planName(entry);
   // the rail lists plans only (accounts/monitor.ts usageSummaries): a CLI sign-in; the tier comes from the account when it is loaded
   const account = accounts.value.find((row) => row.id === entry.accountId);
@@ -96,6 +97,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
           <p class="usage-kind">{kindText({ provider: entry.provider, auth: account?.auth ?? 'cli', plan: account?.plan })}</p>
         </div>
       </div>
+      {quota && <p class="usage-reset">{quota}</p>}
       {limits?.windows.map((window) => {
         const left = leftOf(window, now);
         return (
@@ -138,6 +140,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
   const label = [
     `${name}: ${weekly === undefined ? 'weekly share unknown' : `${weekly}% weekly left${weeklyReset ? `, weekly resets ${countdown(weeklyReset, now)}` : ''}`}`,
     five ? (five.left === undefined ? '5-hour limit reset' : `${five.left}% of the 5-hour limit left${five.resetsAt ? `, resets ${countdown(five.resetsAt, now)}` : ''}`) : '',
+    quotaLabel(entry.limits, now),
     entry.limits?.stale ? 'stale reading' : '',
   ].filter(Boolean).join(', ');
   const show = () => { clearTimeout(closeTimer.current); if (!open) refreshUsage(); setOpen(true); };

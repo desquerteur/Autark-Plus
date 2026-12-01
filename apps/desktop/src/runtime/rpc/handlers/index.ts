@@ -2,6 +2,8 @@
 // with their scope rules; a method registered twice throws at startup (table.ts).
 // Owns: the list of handler modules. Never: handlers themselves.
 
+import { register as securityMode } from './security-mode.ts';
+import { register as securityApprovals } from './security-approvals.ts';
 import { HandlerTable } from '../table.ts';
 import type { HandlerModule } from '../table.ts';
 import { register as system } from './system.ts';
@@ -58,7 +60,7 @@ import { register as personality } from './personality.ts'; // AF-006: an agent'
  * then the rest (portability.ts also registers agents.export/derive and system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, skillEditor, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, work, remote, relay, taskCenter, references, teamStart, calls, repair, people, providerHistory, notes, agentCore, calendar, day, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse,
+export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, skillEditor, files, filesPath, providers, security, securityMode, securityApprovals, devices, app, media, portability, bridges, browser, sideView, work, remote, relay, taskCenter, references, teamStart, calls, repair, people, providerHistory, notes, agentCore, calendar, day, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse,
   skillLinks, promptQueue, access, folderAgents, projects, // AF-007, AF-016, AF-013, AF-014, AF-018
   personality, // AF-006
   rpcMethods, session];

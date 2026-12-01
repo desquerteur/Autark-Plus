@@ -8,13 +8,14 @@
 // glides to each pointed step unless the caller passes another motion (motion.ts).
 // Never: touches the person's own browser profile or opens non-http(s) pages.
 
+import { takeHeld, withPass, type NavGuard } from './nav-guard.ts';
 import type { Logger, Paths } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { findSetupKeys, type TotpParams } from '../secrets/totp.ts';
 import type { BrowserChannel } from './channel.ts';
 import type { Launcher } from './launch.ts';
-import { hiddenValues, hostOf, locate, maskPasswords, normaliseUrl, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
+import { hiddenBoxes, hiddenValues, hostOf, locate, maskPasswords, normaliseUrl, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
 import { workspaceFile } from './downloads.ts';
 import { activePage, BrowserSessions, openPages, type BrowserChange, type Session, type ViewSession } from './sessions.ts';
 import { PERSON_USING, Takeovers, type UseContext } from './takeover.ts';
@@ -32,6 +33,7 @@ export type { BrowserChange, ViewSession } from './sessions.ts';
 export const BATCH_MAX = 20;
 
 export interface BrowserDeps {
+  guard?: NavGuard;
   paths: Pick<Paths, 'data' | 'workspace'>;
   log: Logger;
   launcher?: Launcher; // tests inject a fake Playwright
@@ -49,7 +51,7 @@ export class BrowserService {
 
   constructor(deps: BrowserDeps) {
     this.deps = deps;
-    this.pool = new BrowserSessions({ ...deps, closed: (agentId, reason) => this.takeovers.forget(agentId, reason) });
+    this.pool = new BrowserSessions({ ...deps, personHas: (agentId) => this.takeovers.active(agentId), closed: (agentId, reason) => this.takeovers.forget(agentId, reason) });
   }
 
   // ------------------------------------------------------------------ the agent's steps
@@ -71,11 +73,13 @@ export class BrowserService {
       : input.tab ? this.pool.page(session, input.tab) : activePage(session) ?? await session.context.newPage();
     this.pool.track(session, page);
     session.active = page;
+    takeHeld(session);
     let response: unknown;
     try {
-      response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+      response = await withPass(session, url, () => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 }));
     } catch (error) {
-      throw translateError(error, undefined);
+      const held = takeHeld(session);
+      throw held ? new WorkforceError('forbidden', held) : translateError(error, undefined);
     } finally {
       this.pool.changed(agentId);
     }
@@ -103,11 +107,15 @@ export class BrowserService {
     if (!input.steps.length || input.steps.length > BATCH_MAX) throw new WorkforceError('bad_request', `A batch has 1 to ${BATCH_MAX} steps.`);
     const { session, page, tab } = await this.tabOf(agentId, input.tab, input.use);
     const before = this.mark(session, page);
+    takeHeld(session);
     const run = await runSteps(page, input.steps, {
       tab, motion: input.motion ?? 'glide', timeoutMs: this.timeout(), file: (file) => workspaceFile(this.deps.paths.workspace, file), secret: input.secret,
       stop: () => (this.takeovers.active(agentId) ? PERSON_USING : undefined),
     });
-    return { ...await this.review(session, page, before, input.full), ...run, total: input.steps.length };
+    const reviewed = await this.review(session, page, before, input.full);
+    const held = takeHeld(session);
+    if (held) reviewed.changes = { ...reviewed.changes, text: `${held}\n${reviewed.changes.text}`.trim() };
+    return { ...reviewed, ...run, total: input.steps.length };
   }
 
   /** What the agent last saw of `page` – before steps; review() compares against it. */
@@ -156,7 +164,8 @@ export class BrowserService {
   async screenshot(agentId: string, input: { tab?: string; fullPage?: boolean; use?: UseContext } = {}): Promise<{ data: Uint8Array; mime: string; tab: string; url: string; title: string }> {
     const { page, tab } = await this.tabOf(agentId, input.tab, input.use);
     try {
-      const data = await page.screenshot({ type: 'jpeg', quality: 70, fullPage: input.fullPage ?? false, scale: 'css', timeout: 20_000 });
+      const mask = await hiddenBoxes(page);
+      const data = await page.screenshot({ type: 'jpeg', quality: 70, fullPage: input.fullPage ?? false, scale: 'css', timeout: 20_000, ...(mask.length ? { mask, maskColor: '#000000' } : {}) });
       if (data.byteLength > 8 * 1024 * 1024) throw new WorkforceError('conflict', 'The page screenshot is too large; take a viewport screenshot instead of fullPage.');
       return { data: new Uint8Array(data), mime: 'image/jpeg', tab, url: page.url(), title: await safeTitle(page) };
     } catch (error) {

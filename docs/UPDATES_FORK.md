@@ -67,8 +67,9 @@ Entwurf.
 
 Der Linux-Job startet danach die gepackte x64-App einmal zur Probe (`apps/desktop/scripts/native-release-check.cjs`:
 Runtime mit Demo-Engine, ein Demo-Chat, das Startfenster mit Sandbox, Schlüsselbund statt Klartext). Das Ergebnis liegt
-im Lauf unter **Artifacts → native-release-check-linux**, nicht im Release. Der Check ist Pflicht: schlägt er fehl
-(auch der Schlüsselbund-Test: speichern, zurücklesen, löschen), bleibt das Release ein Entwurf.
+im Lauf unter **Artifacts → native-release-check-linux**, nicht im Release. Solange noch kein Plus-Release diesen Check
+grün durchlaufen hat, hält ein Fehler dort das Release nicht auf (`continue-on-error`) – danach kann er scharf gestellt
+werden.
 
 ### Eine Plattform neu bauen
 

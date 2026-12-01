@@ -51,7 +51,7 @@ export function register(table: HandlerTable): void {
       ...(agentId ? { agentId } : {}),
       ...(title ? { title } : {}),
     });
-    rememberConversation(ctx.services, result.conversation.id);
+    rememberConversation(ctx, result.conversation.id);
     return result;
   }, 'owner');
 }

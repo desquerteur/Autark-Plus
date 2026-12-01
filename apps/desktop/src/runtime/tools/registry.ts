@@ -22,6 +22,7 @@
 // Never: retries external effects, puts secret values or HIDDEN_ARGS into outputs or the journal, or forwards a call
 // to a revoked, unknown or non-PC device.
 
+import { gateToolCall } from '../security/tool-gate.ts';
 import type { RuntimeServices, ToolRegistry } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
@@ -187,6 +188,7 @@ export class Registry implements ToolRegistry {
         if (!placedIn.target) return refuse(`Invalid arguments for ${name}: ${toErrorData(error).message}`, true); // in another company its describe read this one's data
       }
     }
+    const asked = action;
     if (target) action = onPc(action, target);
     if (placedIn.target) action = inCompany(action, placedIn.target); // judged external there: its effect is that company's
 
@@ -194,7 +196,12 @@ export class Registry implements ToolRegistry {
     const report = (on: boolean) => { if (callId) { try { this.options.onCall?.({ agentId: ctx.agent.id, runId: ctx.runId, callId }, on); } catch { /* bookkeeping only */ } } };
     report(true);
     // AF-013: the agent's access mode and rules first – an 'ask' waits for the person inside this call, so a resend waits with it.
-    const call = this.admitted(services, tool, input, ctx).then((refused) => refused ? failure(refused) : this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target }, callId, idemKey, target?.name));
+    // Older Plus peers advertise upstream-sized versions without its security gate: gate locally too.
+    const secureAdmission = async () => {
+      const refused = await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx);
+      return refused ?? await this.admitted(services, tool, input, ctx);
+    };
+    const call = secureAdmission().catch((error: unknown) => toErrorData(error).message).then((refused) => refused ? refuse(refused) : this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target }, callId, idemKey, target?.name));
     this.running.set(idemKey, call);
     try { return await call; } finally { this.running.delete(idemKey); report(false); }
   }

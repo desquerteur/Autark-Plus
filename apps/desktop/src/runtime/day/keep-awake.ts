@@ -1,10 +1,9 @@
-// Keep the PC awake for agent work after hours (B-041 track A2, contract §5.10): with settings.day.keepAwake, in
-// the night window (workEnd → the next planAt, profile zone) while agent turns run or wakes wait that are due
-// before the morning, one host.keepAwake('Agents are working tonight') hold – released when nothing is left, at
-// planAt, or after 10 h at most (then not again before the next evening). Running turns hold the PC by
-// themselves (agents/dispatch-live.ts – B-078: with day.keepAwake their hold keeps the screen on too, at any hour; the
-// switch is Settings › General "Keep the screen on while agents work"); this hold covers the gaps between them (queued
-// wakes, the news delay).
+// Keep the PC awake for agent work after hours (B-041 track A2, contract §5.10): with preferences.keepPcAwake (upstream
+// 004ae9e4 – one switch, also on battery here), in the night window (workEnd → the next planAt, profile zone) while agent
+// turns run or wakes wait that are due before the morning, one host.keepAwake('Agents are working tonight') hold –
+// released when nothing is left, at planAt, or after 10 h at most (then not again before the next evening). Running
+// turns hold the PC by themselves (agents/dispatch-live.ts); this hold covers the gaps between them (queued wakes, the
+// news delay). The screen may turn off.
 // Event-driven: the wake queue's changes, 'agent.activity', settings changes and resume; one re-armable timeout
 // (people/due-timer.ts) for the next edge – the night's start, or the hold's end. A lid closed anyway still
 // sleeps: B-059 records it – a 'suspend' in the night window while agent work ran or waited, and the 'resume'
@@ -105,7 +104,8 @@ export class KeepAwake {
     const night = nightOf(now, tz, settings.workEnd, settings.planAt);
     if (this.release && this.until !== undefined && now >= this.until) { this.spentUntil = night?.to ?? now; this.letGo(); }
     const spent = this.spentUntil !== undefined && now < this.spentUntil;
-    const wanted = settings.keepAwake && night !== undefined && !spent && (this.turns > 0 || this.queued(now, night.to));
+    const pcWake = (() => { try { return this.s.settings.get().preferences?.keepPcAwake ?? true; } catch { return true; } })();
+    const wanted = pcWake && night !== undefined && !spent && (this.turns > 0 || this.queued(now, night.to));
     if (wanted && !this.release) this.hold(now, Math.min(night!.to, now + MAX_HOLD_MS));
     else if (!wanted && this.release) this.letGo();
     if (this.release) this.timer.arm(this.until);

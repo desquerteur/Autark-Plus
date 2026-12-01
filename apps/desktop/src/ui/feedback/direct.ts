@@ -8,6 +8,9 @@
 // project, web API key) is built into the page (scripts/build.mjs from resources/feedback/receiver.json).
 // Text, view, place and the device's own diagnostics are redacted here (shared/secrets/redact-text.ts) – the PC's vault
 // never sees these words. A recording that does not fit beside the text and the image stays behind (the text goes).
+// Upstream e9ae38bb (owner 24.11.2026, "kein PC hat Vorrang"; ported to Plus 27.11.2026): the desktop window sends the same
+// way when the link to its runtime is away (outbox.ts directRoute) – it never waits for a runtime. Plus AF-003: the letter
+// carries the report's kind (Bug or Idea) like the runtime's (runtime/feedback/delivery.ts, letter.ts reads it).
 // Owns: the payload, the seal and the create request of a page. Never: sends without a Send, sends anything but the
 // sealed bytes, or reaches a host other than the mailbox; null (the PC sends instead) where this page cannot seal.
 
@@ -75,6 +78,7 @@ export async function letterOf(entry: OutboxEntry, version: string): Promise<Uin
     os: clean(entry.client.split(' · ').slice(0, 2).join(' · '), 120), client: clean(entry.client, FEEDBACK_CLIENT_MAX),
     ...(entry.where.view ? { view: clean(entry.where.view, 120) } : {}),
     ...(entry.clientDiagnostics ? { clientDiagnostics: clean(entry.clientDiagnostics, FEEDBACK_CLIENT_DIAGNOSTICS_MAX) } : {}),
+    ...(entry.kind ? { kind: entry.kind } : {}),
     ...(entry.audio.length ? { dictated: true } : {}),
   };
   const image = entry.image ? /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(entry.image) : null;

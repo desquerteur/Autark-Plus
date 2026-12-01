@@ -7,6 +7,8 @@
 // confirm a cancel).
 // Never: starts processes or opens sessions (engine.ts / process.ts).
 
+import type { SecurityService } from '../../security/service.ts';
+import { acpAllowed } from './permissions.ts';
 import * as path from 'node:path';
 import { stat } from 'node:fs/promises'; // B-058: a recording's size before it is read
 import { pathToFileURL } from 'node:url';
@@ -91,6 +93,7 @@ function nameFromId(id: string): string | undefined {
 }
 
 export async function runAcpTurn(args: {
+  security?: SecurityService;
   proc: AcpProcess; session: LiveSession; input: EngineTurnInput; context?: string; readFile: ReadFile; resumed: boolean; cancelGraceMs?: number;
 }): Promise<EngineTurnResult> {
   const { proc, session, input } = args;
@@ -112,6 +115,7 @@ export async function runAcpTurn(args: {
         if (id) state.hubCalls.set(id, hubToolOf(call) ?? nameFromId(id) ?? 'workforce');
         return permissionOutcome(options, 'allow');
       }
+      if (!input.readOnly && args.security && !(await acpAllowed(args.security, { agentId: input.agentId, runId: input.runId }, call, input.signal))) return permissionOutcome(options, 'deny');
       // AF-013: with an access policy the agent's rules judge the request (and may wait for the person); else as before.
       if (input.access && !input.readOnly) return permissionOutcome(options, (await input.access.decide('acp', acpActions(call, input.cwd), input.signal)).allow ? 'allow' : 'deny');
       return permissionOutcome(options, input.readOnly ? 'deny' : 'allow');

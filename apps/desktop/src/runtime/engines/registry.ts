@@ -7,6 +7,7 @@
 // PATH (wf-shim.ts), built once when the first of them is.
 // Never: routes (router does) or starts processes at construction time (engines start lazily).
 
+import type { SecurityLookup } from './codex/native-gate.ts';
 import path from 'node:path';
 import type { EngineId } from '../../shared/model/providers.ts';
 import type { AccountLimits, Account } from '../../shared/model/providers.ts';
@@ -25,6 +26,7 @@ import type { FetchFn } from './http/common.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { engineCwd, homeRoots } from '../system/paths.ts';
 import { agentEnv } from './wf-shim.ts';
+import type { ManagedPathStore } from './managed-path.ts';
 
 export type EngineFactories = Partial<Record<EngineId, () => Engine>>;
 
@@ -79,22 +81,26 @@ export function createEngineRegistry(deps: {
   fetch?: FetchFn; fake?: boolean;
   /** ACP accounts → the agent to start (undefined: no ACP agent is known yet, turns report it as not installed). */
   acp?: AcpResolver;
+  security?: SecurityLookup;
+  /** 0.3.19: the managed-shell marks of native sessions (managed-path.ts) – Claude Code and Codex resume a session after a restart only on a matching mark. */
+  managed?: ManagedPathStore;
 }): EngineRegistry {
   const http = { apiKey: deps.apiKey, fetch: deps.fetch };
   const processCwd = engineCwd(deps.paths);
   let shared: NodeJS.ProcessEnv | undefined;
   const env = () => (shared ??= agentEnv(deps.paths.data));
   const factories: EngineFactories = {
-    codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env() }),
+    codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, tempDir: deps.paths.temp, env: env(), security: deps.security, managed: deps.managed }),
     // B-048 E2: rebuilt transcripts live in the app's data folder; only the app's own homes may take the 'project' tier.
     claude: () => new ClaudeEngine({
       supervisor: deps.supervisor, finder: deps.finder, tempDir: deps.paths.temp, env: env(),
+      managed: deps.managed, warn: deps.warn, security: deps.security,
       transcriptsDir: claudeTranscriptsDir(deps.paths.data), accountsRoots: homeRoots(deps.paths), // the plans' homes (Paths.accounts) and <data>/accounts
     }),
     openai: () => new OpenAiEngine(http),
     anthropic: () => new AnthropicEngine(http),
     compatible: () => new CompatibleEngine(http),
-    acp: () => new AcpEngine({ supervisor: deps.supervisor, launch: deps.acp ?? (async () => undefined), cwd: processCwd, version: deps.version, env: env() }),
+    acp: () => new AcpEngine({ supervisor: deps.supervisor, launch: deps.acp ?? (async () => undefined), cwd: processCwd, version: deps.version, env: env(), security: deps.security }),
   };
   if (deps.fake) factories.fake = () => new FakeEngine();
   return new EngineRegistry(factories);

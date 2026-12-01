@@ -156,6 +156,12 @@ export class TaskServiceImpl implements TaskService {
       } else if (patch.waitingOn && draft.status === 'waiting') {
         draft.waitingOn = { ...patch.waitingOn, since: draft.waitingOn?.since ?? now };
       }
+      // Handing a wait back to its agent owner ends it; waiting on oneself would otherwise strand the task.
+      if (draft.status === 'waiting' && draft.waitingOn?.on === 'who' && draft.assigneeKind === 'agent' && draft.waitingOn.who === draft.assigneeId && by !== draft.assigneeId) {
+        draft.status = 'open';
+        delete draft.waitingOn;
+        moved = true;
+      }
       if (after) applyDepends(this.repo, draft, after, now);
       if (moved) draft.ledger = { ...draft.ledger, movedAt: now, stalls: 0 };
       if (moved || after || patch.dueAt !== undefined || Object.hasOwn(patch, 'dueAt') || patch.status !== undefined) draft.nextAt = nextLook(draft, now, this.openPieces(draft));

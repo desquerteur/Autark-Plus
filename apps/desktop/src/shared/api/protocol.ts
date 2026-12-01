@@ -74,7 +74,7 @@ export type ClientScope =
    * 16.11.2026: `window` marks the desktop window's own port (entry-electron) – the person at the PC, where the launch
    * token alone (a `wf` outside an agent's turn, a script) names nobody (settings/security-log.ts).
    */
-  | { kind: 'owner'; main?: true; window?: true; agentId?: string }
+  | { kind: 'owner'; main?: true; window?: true; person?: true; agentId?: string }
   /**
    * PWA / phone. `secure` is set by the transport: true for loopback (incl. the local
    * `tailscale serve` https proxy) and tailnet peers that reached this PC's tailnet address;
@@ -103,9 +103,14 @@ export interface Hello {
    * AF-001: or that agent's identity token (AGENT_TOKEN_ENV), taken only when this runtime issued it.
    */
   agent?: string;
+  /** Runtime-issued proof binding this agent identity to its process. */
+  proof?: string;
 }
 
 /** B-085: the env variable that names the agent whose process it is (engines/wf-shim.ts sets it, wf-cli/discover.ts reads it). */
 export const AGENT_ENV = 'AUTARK_AGENT';
 /** AF-001: the variable the app sets in an agent's shells and engine processes; its wf sends it as Hello `agent`. */
 export const AGENT_TOKEN_ENV = 'AUTARK_AGENT_TOKEN';
+
+/** Runtime-issued proof beside AUTARK_AGENT; never use a caller-supplied name as authentication. */
+export const AGENT_PROOF_ENV = 'AUTARK_AGENT_PROOF';

@@ -28,7 +28,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { chatWakeKey, deliverHandedOver } from '../../chat/delivery-route.ts';
 import { DevicesRepo } from '../repo.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, moveStatus, noteSent, ownTodos, takenFrom, theirMaker, type StatusMove } from './employee.ts';
-import { homeElsewhere, linkOf, links, selfId } from './home.ts';
+import { homeElsewhere, linkOf, links, ownWake, selfId } from './home.ts';
 import { compared, placeSchedules, readRow, TABLE, TABLES, upsert, type Apply, type Wire } from './tables.ts';
 import { hashOf, wins, type Stamp, type Stamps } from './stamps.ts';
 
@@ -108,6 +108,7 @@ export class RowSync {
   attach(): () => void {
     this.stampUnsent();
     const offs = EVENTS.map(([event, table, gone, field = 'id']) => this.s.bus.on(event, (data: unknown) => {
+      if ((data as { twinOf?: string } | undefined)?.twinOf) return; // a plan's twin row went here only (accounts/twins.ts)
       const value = (data as Record<string, unknown> | undefined)?.[field];
       for (const id of Array.isArray(value) ? value : [value]) this.changed(table, String(id ?? ''), gone);
     }));
@@ -430,8 +431,7 @@ export class RowSync {
     if (home && (home === from || linkOf(new DevicesRepo(this.s.db).get(home))?.kind !== 'ceo')) return;
     const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
     const origin = wake.origin && typeof wake.origin.source === 'string' ? { source: wake.origin.source, label: String(wake.origin.label ?? '') } : undefined;
-    // B-080: that PC compared the agent's SYSTEM.md or a prompt with its own release (0.3.2–0.3.4 PCs still send them).
-    if (origin?.source.startsWith('system-prompt')) return;
+    if (ownWake(origin?.source)) return; // B-080, 25.11.2026: that PC compared the agent's SYSTEM.md standard or a prompt with its own release (home.ts)
     const chat = text(wake.conversationId);
     const task = text(wake.taskId);
     // A message's wake merges with any wake for the same chat here (as a delivery here would make it).

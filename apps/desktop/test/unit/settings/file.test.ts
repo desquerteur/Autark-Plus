@@ -156,6 +156,30 @@ test('an edit with comments, a trailing comma, a missing key and null applies; t
   assert.equal(h.json().day.bufferMin, 10);
 });
 
+test('legacy wake switches fold into the local PC preference and are removed on write', (t) => {
+  for (const [dayWake, pcWake, expected] of [
+    [true, true, true], [true, false, true], [false, true, true], [false, false, false],
+    [true, undefined, true], [false, undefined, false], [undefined, false, false], [undefined, undefined, true],
+  ]) {
+    const legacy = { day: { keepAwake: dayWake, aiHelps: false }, preferences: { keepPcAwake: pcWake, theme: 'dark' } };
+    const { settings, problems } = settingsFrom(legacy, defaults, defaults);
+    assert.deepEqual(problems, []);
+    assert.equal(settings.preferences.keepPcAwake, expected, JSON.stringify(legacy));
+    assert.equal(settings.preferences.theme, 'dark');
+    assert.equal(settings.day?.aiHelps, false);
+    assert.equal(Object.hasOwn(settings.day!, 'keepAwake'), false);
+  }
+  const h = setup((_db, file) => writeFileSync(file, JSON.stringify({ day: { keepAwake: true }, preferences: { keepPcAwake: false } }), 'utf8'));
+  t.after(h.done);
+  assert.equal(h.settings.get().preferences.keepPcAwake, true);
+  assert.equal(Object.hasOwn(h.json().day, 'keepAwake'), false, 'legacy key removed on first read');
+  h.settings.update({ preferences: { keepPcAwake: false } });
+  h.settings.close();
+  const again = h.make();
+  assert.equal(again.get().preferences.keepPcAwake, false, 'turning it off after migration survives a restart');
+  again.close();
+});
+
 test('the comments are regenerated: a file without or with stale comments gets the current ones; the values stay', (t) => {
   const h = setup();
   t.after(h.done);

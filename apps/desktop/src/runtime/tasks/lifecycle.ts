@@ -47,9 +47,12 @@ export class TaskLifecycle {
         : isFinished(before.status) ? `Reopened: ${excerpt(task.title, 60)}` : `Open again: ${excerpt(task.title, 60)}`;
       this.t.line(task, { type: 'note', text, details: { taskId: task.id, status: task.status } }, by);
     }
-    const awaited = before.status === 'waiting' && before.waitingOn?.on === 'who' && before.waitingOn.who === by; // their own line reaches the owner
-    if (task.status === 'open' && before.status !== 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId && !awaited) {
-      tell(this.t.s, task.assigneeId, { reason: 'task', taskId: task.id, conversationId: task.conversationId, note: `${nameOf(this.t.s, by)} ${isFinished(before.status) ? 'reopened' : 'opened'} my task "${excerpt(task.title, 120)}" again.` });
+    // A status-only handback has no colleague message to wake the owner.
+    const awaited = before.status === 'waiting' && before.waitingOn?.on === 'who' && before.waitingOn.who === by;
+    if (task.status === 'open' && before.status !== 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
+      const what = awaited ? `ended my wait on them in "${excerpt(task.title, 120)}" – it is mine to move again.`
+        : `${isFinished(before.status) ? 'reopened' : 'opened'} my task "${excerpt(task.title, 120)}" again.`;
+      tell(this.t.s, task.assigneeId, { reason: 'task', taskId: task.id, conversationId: task.conversationId, note: `${nameOf(this.t.s, by)} ${what}` });
     }
   }
 
@@ -72,7 +75,7 @@ export class TaskLifecycle {
     const told = !answered && pieceEnded(this.t, task, by);
     if (answered && task.parentId) endWaitOn(this.t, this.t.repo.get(task.parentId), task, by); // the asked person's answer ends the wait on them
     this.tellGiver(task, by, told ? this.parentOwner(task) : undefined);
-    waitsEnded(this.t, task, task.status === 'dropped' ? 'dropped' : 'done', !answered);
+    waitsEnded(this.t, task, task.status === 'dropped' ? 'dropped' : 'done', answered ? task.createdBy : undefined);
     if (task.parentId) { const parent = this.t.repo.get(task.parentId); if (parent) this.t.emit(parent); }
     if (task.status === 'done') this.verification.start(task, by);
   }

@@ -64,7 +64,8 @@ export interface EventMap {
   'run.item': RunItem;
   // providers
   'account.upserted': Account;
-  'account.removed': { id: string };
+  /** `twinOf`: the row was the same login as that one and went on this PC only (accounts/twins.ts). */
+  'account.removed': { id: string; twinOf?: string };
   /** desquerteur/Autark-Plus#24: an agent's own sign-in ended with its refusal (Gemini CLI: Google no longer serves personal accounts). */
   'account.sign_in_failed': { id: string; message: string };
   'usage.updated': UsageSummary[];

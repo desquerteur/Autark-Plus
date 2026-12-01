@@ -26,6 +26,7 @@ import { registerAiNotice } from '../onboarding/ai-notice.ts';
 import { registerSetupNotice } from '../onboarding/setup-reminder.ts'; // AF-002: setup not finished, away from My day
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
 import { registerComputerNotice } from './computer-notice.ts';
+import { watchConnection } from './connection-line.ts';
 import { NOTICE_PRIORITY, connectionNotice, registerNotice, visibleNotices } from './notices.ts';
 import type { Notice, NoticeAction } from './notices.ts';
 import { resumeAllWork, watchWorkStop, workStop } from './work-stop.ts';
@@ -88,6 +89,7 @@ function toastNotices(): Notice[] {
 export function registerShellNotices(): () => void {
   watchWorkStop();
   const off = [
+    watchConnection(rpc.status), // the connection line's 5 s grace and the one quiet "not sent" toast after a drop
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
     registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device

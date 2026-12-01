@@ -12,6 +12,7 @@ import { constants } from 'node:fs';
 import { copyFile, mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { checkNetHost } from '../../files/net-hosts.ts';
 import type { FileRef } from '../../../shared/model/system.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
@@ -220,7 +221,10 @@ export function register(table: HandlerTable): void {
   table.add('files.openPath', async (params, ctx) => {
     const o = input(params);
     const reveal = optBool(o, 'reveal') ?? false;
-    const target = await confinedPath(ctx.services, text(o, 'path', { max: 4096 }), optBool(o, 'anywhere') ?? false);
+    const requested = text(o, 'path', { max: 4096 });
+    checkNetHost(ctx.services.db, requested);
+    const target = await confinedPath(ctx.services, requested, optBool(o, 'anywhere') ?? false);
+    checkNetHost(ctx.services.db, target); // A local link may resolve to another host.
     refuseExecutable(target, reveal);
     await refuseExecutableMode(target, reveal);
     await ctx.services.host.openPath(target, reveal);

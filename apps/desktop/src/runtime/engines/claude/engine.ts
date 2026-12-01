@@ -48,12 +48,19 @@
 // KI-Runde 17.11.2026 (kept.ts): a helper turn with `keep` – a call's voice – runs in one process kept for the call: the
 // call's start (keepOpen) or its first line starts it (no transcript on disk), each later line with its ref is one more
 // user message there, a ref whose process is gone answers 'conflict', and unload() at the call's end lets it end by itself.
+// 0.3.19 (managed-session.ts): a session resumes natively only while ManagedSessions trusts it – an own turn marks it pending at
+// its start and seals its transcript at its end (so do a rebuild and a fork's first turn); else it is renewed (details.rebase).
 // Never: reads CLAUDE_CONFIG_DIR files or tokens but the transcript of a session the app created (it writes there only a rebuilt
 // transcript in the app's own home and that transcript's trace records, and deletes there only transcripts of sessions the app created); never passes API keys in the env (they would
 // silently override the user's subscription login); keeps session state a restart would lose;
 // never lets project-level config in the workspace (.claude/settings*.json, .mcp.json, project
 // skills/agents/commands) add permissions, hooks, plugins or MCP servers to a turn.
 
+import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts';
+import { claudeActions } from '../../access/classify.ts';
+import { secureTurn } from './permissions.ts';
+import { secureService, type SecurityLookup } from '../codex/native-gate.ts';
+import { withOwnTemp } from '../temp-env.ts';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import type { Account, Effort, EngineId } from '../../../shared/model/providers.ts';
@@ -107,6 +114,10 @@ const nodeFiles: FileOps = {
 };
 
 export interface ClaudeEngineDeps {
+  security?: SecurityLookup;
+  /** 0.3.19: the persistent managed-shell marks (managed-path.ts); none: process memory only. */
+  managed?: ManagedPathStore;
+  warn?(message: string, data: Record<string, unknown>): void;
   supervisor: Supervisor;
   finder: ExecutableFinder;
   tempDir: string;
@@ -139,6 +150,7 @@ export class ClaudeEngine implements Engine {
   private readonly forks = new ClaudeForks({ files: () => this.rebuilds.files, uuid: () => this.uuid() }); // B-057: pending forks (fork.ts)
   private readonly kept: ClaudeKept; // KI-Runde 17.11.2026: the processes kept for calls' voices (kept.ts)
   private readonly turns: ClaudeTurns; // the running turns' processes (turns.ts)
+  private readonly trust: ManagedSessions; // 0.3.19: which sessions resume natively
 
   constructor(deps: ClaudeEngineDeps) {
     this.deps = deps;
@@ -151,6 +163,7 @@ export class ClaudeEngine implements Engine {
       uuid: this.uuid, now: this.now, transcriptsDir: deps.transcriptsDir, accountsRoots: deps.accountsRoots,
     });
     this.kept = new ClaudeKept({ supervisor: deps.supervisor, graceMs: deps.graceMs ?? CLAUDE_EXIT_GRACE_MS, now: this.now });
+    this.trust = new ManagedSessions({ engine: this, store: deps.managed, warn: deps.warn, locate: (account, ref) => this.rebuilds.transcriptOf(account, ref) });
     this.turns = new ClaudeTurns({ supervisor: deps.supervisor, graceMs: deps.graceMs, now: this.now, uuid: this.uuid, noEffort: this.noEffort, purging: this.purging });
   }
 
@@ -182,9 +195,11 @@ export class ClaudeEngine implements Engine {
   setModel(runId: string, model: string, effort: Effort): Promise<boolean> { return this.turns.setModel(runId, model, effort); }
 
   async run(input: EngineTurnInput): Promise<EngineTurnResult> {
+    const kept = input.keep && !input.mcp && input.tools.length === 0;
+    if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: { code: 'conflict', message: LEGACY_SESSION, details: { rebase: true } } };
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
-    if (input.keep && !input.mcp && input.tools.length === 0) return this.keptTurn(exe, input);
+    if (kept) return this.keptTurn(exe, input);
     let resume = input.session?.ref;
     const ranIn = resume ? this.folders.get(resume) : undefined;
     if (ranIn !== undefined && !sameFolder(ranIn, input.cwd)) return { text: '', stop: 'error', error: ERR.folder('Claude Code') };
@@ -206,17 +221,37 @@ export class ClaudeEngine implements Engine {
     const promptFile = input.system.stable ? `${base}.prompt.md` : undefined; // none: a helper turn on Claude Code's own prompt
     const mcpFile = `${base}.mcp.json`;
     const temp = [promptFile, input.mcp ? mcpFile : undefined].filter((file): file is string => Boolean(file));
+    const security = input.mcp ? secureService(this.deps.security) : undefined;
+    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }) : undefined;
+    if (secure && input.access) {
+      const access = input.access;
+      const answer = secure.answer;
+      // Do not let a company-wide allow rule bypass the Plus agent's narrower access rules.
+      secure.settings = JSON.stringify({ disableAllHooks: true, permissions: { allow: [`mcp__${HUB_SERVER}`] } });
+      secure.args = ['--permission-mode', 'default', '--permission-prompts', 'host'];
+      const denied = [...(access.mode === 'read' ? ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] : []), ...(access.networkDenied ? ['WebSearch', 'WebFetch'] : [])];
+      if (denied.length) secure.args.push('--disallowedTools', ...denied);
+      secure.answer = async (request, signal) => {
+        const tool = typeof request.tool_name === 'string' ? request.tool_name : '';
+        const args = request.input && typeof request.input === 'object' && !Array.isArray(request.input) ? request.input as Record<string, unknown> : {};
+        if (!tool.startsWith(`mcp__${HUB_SERVER}__`)) {
+          const decision = await access.decide('claude', claudeActions(tool, args, input.cwd), signal);
+          if (!decision.allow) return { behavior: 'deny', message: decision.message };
+        }
+        return answer(request, signal);
+      };
+    }
     let ran: Attempt;
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
       const args = [...exe.prefixArgs, '-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-        '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, agentTurn ? coreTools() : []),
+        '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, agentTurn ? coreTools() : [], secure?.settings),
         ...(agentTurn && this.rebuilds.thinkingDisplay() ? ['--thinking-display', 'summarized'] : [])]; // B-048: reasoning text to show
       if (input.mcp) {
         // File (0600, deleted after the turn) instead of argv: argv is visible to other processes.
         await this.files.writeFile(mcpFile, hubConfig(input.mcp));
-        args.push('--mcp-config', mcpFile, '--strict-mcp-config', ...permissionArgs(input.access)); // AF-013: bypassPermissions without an access policy (access.ts)
+        args.push('--mcp-config', mcpFile, '--strict-mcp-config', ...(secure?.args ?? permissionArgs(input.access))); // AF-013: bypassPermissions without an access policy (access.ts)
       } else {
         args.push('--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--permission-prompts', 'none');
         // A runtime helper turn (decision, verifier, compaction) never resumes, so Claude Code keeps no transcript of it (the prompt may hold outside content).
@@ -230,7 +265,8 @@ export class ClaudeEngine implements Engine {
         ...(agentTurn ? agentIdentityEnv(input.agentId) : {}), // AF-001: the agent's signed wf identity in its shells
       };
       const fresh = !resume && agentTurn ? { ref: sessionId, generation } : undefined; // B-080: announced at the CLI's system/init
-      ran = await this.turns.attempt(exe.command, args, env, input, content, fresh);
+      if (fresh || resume) this.trust.opened(input.account, fresh?.ref ?? resume!);
+      ran = await this.turns.attempt(exe.command, args, secure ? withOwnTemp(env, this.deps.tempDir) : env, input, content, fresh, secure);
     } finally {
       for (const file of temp) await this.files.rm(file).catch(() => {});
     }
@@ -243,6 +279,7 @@ export class ClaudeEngine implements Engine {
       text: parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens,
       contextWindow: parser.contextWindow(cliModel(ran.model)), session: { ref: await this.rebuilds.nextRef(resume, grownFrom, s.sessionId ?? sessionId, s.done && !s.isError && !broken), generation },
     };
+    if (ran.started && (agentTurn || resume) && result.session) void this.trust.sealed(input.account, result.session.ref, s.version);
     if (input.outputSchema && s.structured !== undefined) result.structured = s.structured;
     if (traceRefused) result.traceAsText = traceRefused;
     if (s.compacted) result.compacted = true; // B-049 F6: the next turn sends every volatile section again
@@ -319,7 +356,11 @@ export class ClaudeEngine implements Engine {
   async unload(_account: Account, ref: string): Promise<void> { this.kept.close(ref); }
 
   /** The ledger's history as a fresh transcript for the probed tier; the next turn resumes it (rebuilder.ts). */
-  rebuild(input: EngineRebuildInput): Promise<EngineRebuildResult> { return this.rebuilds.rebuild(input); }
+  async rebuild(input: EngineRebuildInput): Promise<EngineRebuildResult> {
+    const result = await this.rebuilds.rebuild(input);
+    void this.trust.sealed(input.account, result.ref, await this.rebuilds.cliVersion());
+    return result;
+  }
 
   /** The CLI version the rebuild probe is kept for. */
   rebuildVersion(): Promise<string | undefined> { return this.rebuilds.cliVersion(); }
@@ -328,11 +369,20 @@ export class ClaudeEngine implements Engine {
   probeRebuild(account: Account, cwd: string): Promise<RebuildProbe> { return this.rebuilds.probe(account, cwd); }
 
   /** B-057 (fork.ts): reserves a forked session of the parent; its first turn resumes the parent with --fork-session. */
-  fork(input: EngineForkInput): Promise<EngineForkResult> { return this.forks.fork(input, this.folders.get(input.parentRef)); }
+  async fork(input: EngineForkInput): Promise<EngineForkResult> {
+    if (!(await this.trust.trusted(input.account, input.parentRef))) throw new Error(LEGACY_SESSION);
+    const result = await this.forks.fork(input, this.folders.get(input.parentRef));
+    this.trust.opened(input.account, result.ref); // no transcript before its first turn: pending (a restart renews it, as the pending fork)
+    return result;
+  }
+
+  /** 0.3.19 (managed-session.ts): whether `ref` may resume natively. */
+  managedResume(account: Account, ref: string): Promise<boolean> { return this.trust.trusted(account, ref); }
 
   /** A superseded session the app created – our transcript (path ref) or the CLI's transcript of its id (id ref). */
   deleteSession(account: Account, ref: string): Promise<'deleted' | 'missing'> {
     this.folders.delete(ref);
+    this.trust.forget(account, ref);
     this.forks.drop(ref); // B-057: a split's fork that never ran
     return this.rebuilds.delete(account, ref);
   }
@@ -391,6 +441,6 @@ export class ClaudeEngine implements Engine {
 
   async dispose(): Promise<void> {
     this.kept.closeAll();
-    await this.turns.dispose();
+    await Promise.all([this.turns.dispose(), this.trust.settled()]);
   }
 }

@@ -9,6 +9,7 @@
 
 import type { EngineTurnResult, RebuildItem } from './types.ts';
 import { boundOutput } from './output.ts';
+import { isScriptCall } from './code-mode.ts';
 
 export { boundOutput };
 /** The summary of a native call's arguments in its note. */
@@ -83,6 +84,15 @@ export function recordText(call: NonNullable<RebuildItem['call']>, options: { de
  */
 export function imitatedCall(text: string): boolean {
   return /^\s*\[(ran|record of an earlier call|output of|its output)\b/.test(text);
+}
+
+// Legacy native output was not masked at the tool boundary; omit its arguments and results.
+export const legacyShellOmission = (count: number): string =>
+  `[Earlier native shell or script calls omitted: ${count}. Their results are not available in the rebuilt context.]`;
+const LEGACY_SHELL_NAMES = new Set(['Bash', 'PowerShell', 'shell', 'exec_command', 'shell_command', 'write_stdin']);
+export function legacyNativeShell(call: Pick<NonNullable<RebuildItem['call']>, 'name' | 'managed'>, engine?: string): boolean {
+  if (LEGACY_SHELL_NAMES.has(call.name)) return true;
+  return isScriptCall(call.name, engine) && call.managed !== true;
 }
 
 /** A model's family: the provider prefix and the variant suffix dropped ("codex:gpt-6.1-sol-mini" → "gpt-6.1"). */

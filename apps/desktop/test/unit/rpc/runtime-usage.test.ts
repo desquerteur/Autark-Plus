@@ -15,11 +15,22 @@ test('runtime usage: memory, CPU share since the previous read and the vector in
   assert.deepEqual([first.vectorWorkers, first.vectorIndexMb], [1, 5]);
   assert.ok(mark.cpuMs > 0 && mark.uptimeMs > 0, 'the read is the next mark');
 
-  const until = Date.now() + 60;
-  let spin = 0;
-  while (Date.now() < until) spin++; // busy for 60 ms
+});
+
+test('runtime usage: CPU deltas use process time, independently of OS scheduling and timer resolution', (t) => {
+  let user = 300_000;
+  let uptime = 10;
+  t.mock.method(process, 'cpuUsage', () => ({ user, system: 0 }));
+  t.mock.method(process, 'uptime', () => uptime);
+  const mark = { cpuMs: 0, uptimeMs: 0 };
+  const first = runtimeUsage(mark);
+  user += 60_000;
+  uptime += 0.06;
   const busy = runtimeUsage(mark, { workers: 0, bytes: 0 });
-  assert.ok(spin > 0 && busy.cpuPercent > 40 && busy.cpuPercent <= 400, `a busy window shows CPU (${busy.cpuPercent} %)`);
+  assert.equal(busy.cpuPercent, 100, '60ms CPU during 60ms elapsed uses one core');
   assert.deepEqual([busy.vectorWorkers, busy.vectorIndexMb], [0, 0], 'after the idle unload');
   assert.ok(busy.cpuMs >= first.cpuMs);
+  uptime += 0.06;
+  assert.equal(runtimeUsage(mark).cpuPercent, 0, 'no CPU delta is idle');
+  assert.equal(runtimeUsage(mark).cpuPercent, 0, 'equal uptime does not divide by zero');
 });

@@ -4,8 +4,8 @@
 // QUIET_WINDOW_MS of the last SEARCH_MS. Inside a piece every pause longer than LONG_PAUSE_MS is shortened to
 // KEEP_PAUSE_MS (half kept at each edge, so a word's start or end is never cut): the hearing session counts silence.
 // A pause is a run of blocks under an adaptive quiet level: three times the room's floor (falls at once, rises over
-// FLOOR_RISE_MS), never above QUIET_MAX, so speech is never taken for a pause. joinPieces joins the pieces' texts
-// with one space and moves their marks along.
+// FLOOR_RISE_MS), capped by half the recent voice level (but never below 1.5 times the floor). This keeps quiet
+// speech above steady room noise from being trimmed as a pause. joinPieces joins texts and moves their marks along.
 // Owns: these pure rules (16 kHz PCM16 mono bytes in, pieces out). Never: the microphone, uploads or text hearing.
 
 import type { MarkedText, SpanMark, TextMarks } from '../../shared/voice/marks.ts';
@@ -21,6 +21,8 @@ const BYTES_PER_MS = 32; // 16 kHz × 2 bytes
 const FLOOR_RISE_MS = 10_000;
 const QUIET_MIN = 0.003;
 const QUIET_MAX = 0.012;
+const VOICE_MIN = 0.006;
+const VOICE_FALL_MS = 20_000;
 
 /** A finished piece: its PCM16 chunks (long pauses shortened) and their length. */
 export interface Piece { pcm: Uint8Array[]; ms: number }
@@ -44,6 +46,8 @@ export class PieceCutter {
   /** Quiet ms at the end of the current piece. */
   private run = 0;
   private floor = Infinity;
+  /** The loudest recent block, decaying over VOICE_FALL_MS. */
+  private voice = 0;
 
   /** One block of 16 kHz PCM16; a finished piece when this block completed one. */
   push(pcm: Uint8Array): Piece | null {
@@ -82,7 +86,10 @@ export class PieceCutter {
   private isQuiet(level: number, ms: number): boolean {
     if (level < this.floor) this.floor = level;
     else this.floor += (level - this.floor) * Math.min(1, ms / FLOOR_RISE_MS);
-    return level <= Math.min(QUIET_MAX, Math.max(QUIET_MIN, this.floor * 3));
+    this.voice = Math.max(level, this.voice * (1 - Math.min(1, ms / VOICE_FALL_MS)));
+    // Steady noise must still count as a pause even when it reaches VOICE_MIN.
+    const ceiling = this.voice >= VOICE_MIN ? Math.min(QUIET_MAX, Math.max(this.voice / 2, this.floor * 1.5)) : QUIET_MAX;
+    return level <= Math.min(ceiling, Math.max(QUIET_MIN, this.floor * 3));
   }
 
   /** The index after CUT_PAUSE_MS / 2 of the pause the piece ends with. */

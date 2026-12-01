@@ -1,28 +1,21 @@
-// AF-002: the setup assistant's first step, About you: the language the agents speak with you (profile.language – it
-// starts as this PC's), your name and the company (settings.profile, the name and company also in Settings › General).
-// Continue saves what changed and goes to the AI step; Skip goes on without saving. On the computer, "Connect to my
-// other device" (the Connect card, FirstRun.tsx) sits at the row's start – a PC that joins another company skips the rest.
-// Upstream B-085 (its About card, merged here in 0.3.16): two radio rows "Your PC" – "Full access" (default, stored 'whole')
-// or "Careful" (settings.profile.pcAccess; a choice changes only the rows' colour, nothing moves; onboarding.start gives the
-// Manager the careful line) – and, 17.11.2026, one ticked "Public library" box under them (unticked, Continue writes
-// settings.library.publish false; Settings › Security has the switch).
-// The typed values, the access choice and the tick survive a remount (desktop ↔ phone shell) until Continue.
-// Owns: this card. Never: creates agents or changes a setting other than the profile and library.publish.
-
+// Owns: the Plus profile/setup card and explicit security-mode draft. Never: silently changes the installed security mode.
+// Plus four-step setup: profile, security mode and public-library choices.
+// Drafts survive remounts; security defaults are applied only when choosing a different mode.
 import { useState } from 'preact/hooks';
 import { settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { Select } from '../settings/controls.tsx';
-import { STEP_INFO, languageOptions, libraryPatch, nextStep, profilePatch, type PcAccess } from './first-run-model.ts';
+import { STEP_INFO, languageOptions, libraryPatch, nextStep, profilePatch, type SecurityMode } from './first-run-model.ts';
 import { goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
-import { ACCESS_LEVELS } from './pc-access.ts';
+import { MODE_ROWS as ACCESS_LEVELS, firstRunSecurity } from '../settings/security-model.ts';
+import { securityOf } from '../../shared/model/system.ts';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** What the person typed outlives a remount (the window switching between desktop and phone shell) until Continue. */
-const draft: { name?: string; company?: string; language?: string; access?: PcAccess; share?: boolean } = {};
+const draft: { name?: string; company?: string; language?: string; access?: SecurityMode; share?: boolean } = {};
 
 /** The tick's text (the README's "The public library" says the same in full). */
 export const SHARE_TITLE = 'Public library';
@@ -37,8 +30,8 @@ export function ProfileCard(props: { onConnect?: () => void }) {
   const setName = (next: string) => { draft.name = next; setNameState(next); };
   const setCompany = (next: string) => { draft.company = next; setCompanyState(next); };
   const setLanguage = (next: string) => { draft.language = next; setLanguageState(next); };
-  const [access, setAccessState] = useState<PcAccess>(draft.access ?? profile?.pcAccess ?? 'whole');
-  const setAccess = (next: PcAccess) => { draft.access = next; setAccessState(next); };
+  const [access, setAccessState] = useState<SecurityMode>(draft.access ?? securityOf(settings.value ?? undefined).mode);
+  const setAccess = (next: SecurityMode) => { draft.access = next; setAccessState(next); };
   const [share, setShareState] = useState(draft.share ?? settings.value?.library?.publish !== false);
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
   const [busy, setBusy] = useState<'next' | 'skip' | null>(null);
@@ -48,9 +41,10 @@ export function ProfileCard(props: { onConnect?: () => void }) {
     setBusy(save ? 'next' : 'skip');
     setError(undefined);
     try {
-      const patch = save ? profilePatch(settings.value?.profile, name, company, language, access) : undefined;
+      const patch = save ? profilePatch(settings.value?.profile, name, company, language) : undefined;
+      const security = save ? firstRunSecurity(settings.value?.security, access) : undefined;
       const library = save ? libraryPatch(settings.value?.library, share) : undefined;
-      await goStep(nextStep('profile'), { ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}) });
+      await goStep(nextStep('profile'), { ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
       delete draft.name; delete draft.company; delete draft.language; delete draft.access; delete draft.share; // saved: a later "Set up again" starts from the settings
     } catch (failure) { toastError(failure, 'Could not continue'); setError('Could not save – try again.'); } finally { setBusy(null); }
   };

@@ -5,11 +5,13 @@
 // Owns: start/ready handshake, request ids, per-request timeouts, restart after a hang or crash, a short
 // cool-down after repeated start failures, and the helper's "the person moved the mouse mid-path" as a
 // 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE).
+// Sicher-Runde 19.11.2026: withGuardConfig keeps the helper's guard (Autark's windows, the allowed apps) current.
 // Never: retries a request by itself (an input action must never run twice) or polls.
 
 import type { Logger } from '../contracts.ts';
 import type { Lease, Supervisor } from '../system/supervisor.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { WINDOWS_DESKTOP_REFUSAL } from '../security/policy.ts';
 import { encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
 
 /** What ComputerService needs from a helper (tests inject a fake). */
@@ -28,6 +30,8 @@ export interface WindowsHelperDeps {
   args?: string[];
   /** What a start failure says (default: the Windows PowerShell texts). */
   startFailure?: { exit: string; timeout: string; repeated: string };
+  /** Checked immediately before sending on a previously selected route (which can become stale while starting). */
+  allowRequest?: () => boolean;
   idleMs?: number; // default 5 min
   startTimeoutMs?: number; // default 45 s (Add-Type compiles the C# part once per process)
   now?: () => number;
@@ -69,6 +73,7 @@ export class WindowsHelper implements HelperClient {
     if (this.lease !== lease || lease.child.exitCode !== null) {
       throw new WorkforceError('unavailable', 'The computer-use helper stopped. Re-observe before trying again.');
     }
+    if (this.deps.allowRequest?.() === false) throw new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL);
     const id = ++this.sequence;
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT;
     lease.touch();
@@ -186,6 +191,7 @@ export class WindowsHelper implements HelperClient {
     this.lease?.touch();
     if (!entry) return; // late answer of a timed-out or cancelled request
     if (response.ok) entry.resolve(response.result);
+    else if (response.error.code === 'protected_desktop') entry.reject(new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL));
     else entry.reject(new WorkforceError(errorCodeOf(response.error.code), response.error.message, response.error.code === HUMAN_ACTIVE ? { details: { humanActive: true } } : {}));
   }
 
@@ -203,4 +209,38 @@ export class WindowsHelper implements HelperClient {
     this.pending.clear();
     for (const entry of entries) entry.reject(error);
   }
+}
+
+/** What the helper's Guard holds (security/policy.ts guardConfig): Autark's process ids and the apps input may reach (null: all). */
+export interface HelperGuard { appPids: number[]; apps: string[] | null }
+
+const OPEN_GUARD = JSON.stringify({ appPids: [], apps: null });
+/** Input reaches no app: what the helper holds when the guard could not be worked out (fail closed). */
+export const CLOSED_GUARD: HelperGuard = { appPids: [], apps: [] };
+
+/**
+ * Sicher-Runde 19.11.2026: `inner` with the helper's guard kept current – before a call, 'config' goes first when the
+ * helper is (re)starting or the guard changed since it was last sent (a fresh helper starts open, so an open guard is
+ * sent only to clear an earlier one). `guard` undefined: nothing is sent (no security service wired). A guard that
+ * throws closes input to every app (CLOSED_GUARD); a 'config' the helper refuses fails the call, so nothing runs open.
+ */
+export function withGuardConfig(inner: HelperClient, guard: () => HelperGuard | undefined): HelperClient {
+  let sent: string | undefined;
+  return {
+    call: async <T>(op: HelperOp, args?: Record<string, unknown>, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<T> => {
+      if (op !== 'config') {
+        let wanted: HelperGuard | undefined;
+        try { wanted = guard(); } catch { wanted = CLOSED_GUARD; }
+        if (!inner.running()) sent = undefined; // a fresh helper holds no guard
+        const key = wanted ? JSON.stringify(wanted) : undefined;
+        if (key !== undefined && key !== (sent ?? OPEN_GUARD)) {
+          await inner.call('config', { ...wanted }, { signal: options?.signal });
+          sent = key;
+        }
+      }
+      return inner.call<T>(op, args, options);
+    },
+    running: () => inner.running(),
+    dispose: () => inner.dispose(),
+  };
 }

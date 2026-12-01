@@ -165,7 +165,7 @@ test('settings view: defaults before the runtime answers, change notification af
   await view.start();
   assert.deepEqual(topics, ['system']);
   assert.equal(view.preferences().theme, 'dark');
-  assert.equal(seen[0].length, 4, 'first load reports everything');
+  assert.equal(seen[0].length, 5, 'first load reports everything');
   await view.update({ preferences: { autoDownloadUpdates: true } });
   assert.deepEqual(seen[1], ['autoDownloadUpdates']);
   updatedListener!(settings({ theme: 'dark', autoDownloadUpdates: true, closeToTray: false }));
@@ -176,6 +176,6 @@ test('settings view: defaults before the runtime answers, change notification af
 });
 
 test('runtime env: inherited, but never runs the runtime as plain node or with injected options', () => {
-  const env = runtimeEnv({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--require evil.js', WORKFORCE_FAKE_ENGINE: '1' });
+  const env = runtimeEnv({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--require evil.js', WORKFORCE_PERSON_TOKEN: 'private-person-token', WORKFORCE_FAKE_ENGINE: '1' });
   assert.deepEqual(env, { PATH: '/bin', WORKFORCE_FAKE_ENGINE: '1' });
 });

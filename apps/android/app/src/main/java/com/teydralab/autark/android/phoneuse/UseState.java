@@ -117,6 +117,13 @@ final class UseState {
         lastStep = now;
     }
 
+    /** The PC's run `job` is over (owner 19.11.2026, op 'done'): its session ends; the person's own Pause and ✕ stay as they are. */
+    synchronized void finished(String job) {
+        String key = job != null && !job.isEmpty() ? job : null;
+        if (key != null && this.job != null && !key.equals(this.job)) return;
+        lastStep = Long.MIN_VALUE / 2;
+    }
+
     /** The person's Continue: the AI may go on with the same job. */
     synchronized boolean resume() {
         if (mode != Mode.PAUSED) return false;

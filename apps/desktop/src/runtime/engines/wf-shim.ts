@@ -28,11 +28,12 @@
 // Never: puts a token, secret or env value into the files, or fails an engine start (no wf.mjs or a write error:
 // PATH stays as it was).
 
+import { agentIdentity } from '../security/agent-proof.ts';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unpackedPath } from '../computer/service.ts';
-import { AGENT_ENV, AGENT_TOKEN_ENV } from '../../shared/api/protocol.ts';
+import { AGENT_PROOF_ENV, AGENT_ENV, AGENT_TOKEN_ENV } from '../../shared/api/protocol.ts';
 
 export interface ShimFile { name: string; text: string }
 
@@ -108,7 +109,8 @@ function keyOf(env: NodeJS.ProcessEnv, name: string, platform: NodeJS.Platform):
 export function asAgent(env: NodeJS.ProcessEnv, agentId: string | undefined, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...env };
   delete out[keyOf(out, AGENT_ENV, platform)];
-  if (agentId) out[AGENT_ENV] = agentId;
+  delete out[keyOf(out, AGENT_PROOF_ENV, platform)];
+  if (agentId) Object.assign(out, agentIdentity(agentId));
   return out;
 }
 

@@ -57,9 +57,9 @@ export const TOUR_STEPS: readonly TourStepDef[] = [
     text: 'Choose how freely agents may act before they ask you.',
   },
   {
-    // upstream B-085: only while the team works carefully (settings.profile.pcAccess, onboarding/ai-notice.ts accessNotice)
-    id: 'full-access', targets: ['.status-note[data-notice="pc-access"] .status-action'], place: { kind: 'manager-chat' }, title: 'Full access',
-    text: 'The team checks with you before changes outside its folders. Give it full access to let it work anywhere on this PC.',
+    // Secure mode opens its settings, never a one-click relaxation of access.
+    id: 'full-access', targets: ['.status-note[data-notice="secure-mode"] .status-action'], place: { kind: 'manager-chat' }, title: 'Security settings',
+    text: 'Secure mode asks before restricted actions. Review its switches and chosen folders, apps and sites in Security settings.',
   },
   {
     id: 'call-button', targets: [tour('call-button'), '.chat-header [data-cell="call"] button'], place: { kind: 'manager-chat' }, title: 'Calls',

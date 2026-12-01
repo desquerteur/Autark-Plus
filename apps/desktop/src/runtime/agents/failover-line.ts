@@ -30,6 +30,7 @@ const timeZoneOf = (services: Pick<RuntimeServices, 'settings'>): string | undef
 
 /** Why the failed attempt left its account, in the switch's words. */
 function problemOf(result: EngineTurnResult): SwitchProblem {
+  if (result.error?.details?.switchedOff === true) return 'off'; // upstream 25.11.2026: the person switched it off while the turn ran on it
   const failure = accountFailure(result);
   return failure === 'limit' ? 'limit' : failure === 'signed_out' ? 'signed_out' : 'failed';
 }

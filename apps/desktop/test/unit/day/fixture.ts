@@ -105,6 +105,7 @@ export interface DayOptions {
   /** The split/briefing helper (false: none – the rules decide). */
   helper?: StructuredRunner | false;
   spaces?: Space[];
+  keepPcAwake?: boolean;
 }
 
 export function dayFixture(options: DayOptions = {}) {
@@ -113,11 +114,16 @@ export function dayFixture(options: DayOptions = {}) {
   let settings = {
     profile: { timezone: BERLIN }, day: { ...DEFAULT_DAY_SETTINGS, ...options.day },
     org: { reportDelayMin: 20, autoAssignTasks: true },
+    preferences: { keepPcAwake: options.keepPcAwake ?? true },
   };
   s.settings = { get: () => settings, update: () => { throw new Error('no settings writes'); } } as unknown as RuntimeServices['settings'];
   /** Changes Settings › day and announces it like the settings service. */
   const setDay = (patch: Partial<DaySettings>) => {
     settings = { ...settings, day: { ...settings.day, ...patch } };
+    h.bus.emit('settings.updated', settings as never);
+  };
+  const setKeepPcAwake = (keepPcAwake: boolean) => {
+    settings = { ...settings, preferences: { ...settings.preferences, keepPcAwake } };
     h.bus.emit('settings.updated', settings as never);
   };
   if (options.now !== undefined) h.clock.set(options.now);
@@ -134,5 +140,5 @@ export function dayFixture(options: DayOptions = {}) {
   /** The microtasks of the last writes ran. */
   const settled = async () => { await h.settle(); };
   const todoChat = (): string | undefined => undefined; // B-054: no To-do chat – the person's to-dos are chat-free
-  return { ...h, s, calendar, day, setDay, holds, awake: () => awake, settled, todoChat };
+  return { ...h, s, calendar, day, setDay, setKeepPcAwake, holds, awake: () => awake, settled, todoChat };
 }

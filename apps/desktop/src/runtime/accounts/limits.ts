@@ -9,6 +9,11 @@
 import type { AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../../shared/model/providers.ts';
 import { isRecord } from '../engines/shared.ts';
 
+import { windowScope } from '../../shared/model/plan-quota.ts';
+
+// upstream 24.11.2026: the window scope rules moved to shared/model/plan-quota.ts (the UI reads the same reset times)
+export { windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
+
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
 function windowName(minutes: number, suffix?: string): string {
@@ -78,13 +83,6 @@ export function normalizeCodexLimits(value: unknown, now: number): AccountLimits
   return Object.hasOwn(value, 'rateLimitResetCredits') ? { windows, readAt: now, resets: normalizeCodexResets(value.rateLimitResetCredits) } : { windows, readAt: now };
 }
 
-/** True when a Codex limits payload says the limit is reached right now. */
-export function codexLimitReached(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  const snapshots = [value.rateLimits, ...(isRecord(value.rateLimitsByLimitId) ? Object.values(value.rateLimitsByLimitId) : [])];
-  return snapshots.some((s) => isRecord(s) && typeof s.rateLimitReachedType === 'string');
-}
-
 const CLAUDE_WINDOWS: Array<[string, number, string | undefined]> = [
   ['five_hour', 300, undefined], ['seven_day', 10080, undefined], ['seven_day_opus', 10080, 'opus'],
   ['seven_day_sonnet', 10080, 'sonnet'], ['seven_day_oauth_apps', 10080, 'oauth-apps'],
@@ -129,7 +127,7 @@ export function parseClaudeRateLimitEvent(value: unknown, now: number): { reject
     const scaled = raw === undefined ? 100 : raw <= 1 ? raw * 100 : raw;
     if (scaled >= 0 && scaled <= 100) {
       const used = rejected ? 100 : Math.min(scaled, 99);
-      limits = { windows: [{ name: windowName(minutes, known?.[2]), windowMinutes: minutes, usedPercent: used, resetsAt }], readAt: now };
+      limits = { windows: [{ name: windowName(minutes, known?.[2]), windowMinutes: minutes, usedPercent: used, resetsAt }], readAt: now, partial: true };
     }
   }
   return { rejected, resetsAt, limits };
@@ -152,32 +150,22 @@ function mergeResets(previous: LimitResets | undefined, next: AccountLimits): Li
   return resets.available === previous.available || credits.length === resets.available ? { ...resets, credits } : resets;
 }
 
-/** Merges a partial reading into previous limits (same-named windows replaced; resets by mergeResets). */
+/**
+ * Merges a reading into previous limits (same-named windows replaced; resets by mergeResets). Upstream 21.11.2026 (owner: "nur
+ * wenn es mitgesendet wird, dann 5-Stunden-Limit"): a whole reading (not `partial`) that carries account-wide windows names all
+ * of them – an account-wide window it leaves out (a plan without a 5-hour limit, or one that dropped it) is gone, never kept
+ * from an older reading. Model windows ("weekly-opus") still merge: a Codex push carries only its main bucket.
+ */
 export function mergeLimits(previous: AccountLimits | undefined, next: AccountLimits): AccountLimits {
-  if (!previous) return next;
-  const byName = new Map(previous.windows.map((w) => [w.name, w]));
+  const { partial, ...reading } = next;
+  if (!previous) return reading;
+  const whole = !partial && next.windows.some((w) => !windowScope(w.name));
+  const byName = new Map(previous.windows.filter((w) => !whole || windowScope(w.name)).map((w) => [w.name, w]));
   for (const w of next.windows) byName.set(w.name, w);
   const resets = mergeResets(previous.resets, next);
   return { windows: [...byName.values()], readAt: next.readAt, ...(resets ? { resets } : {}) };
 }
 
-/** The model a suffixed window binds ("weekly-opus" → "opus"); undefined for account-wide windows ("5h", "weekly"). */
-export function windowScope(name: string): string | undefined {
-  return /^(?:weekly|\d+[dhm])-(.+)$/.exec(name)?.[1];
-}
-
-/**
- * True when a window limits turns on `model`: account-wide windows always; a model window only
- * when the model id contains its scope as whole words ("claude-opus-5-5" ↔ "opus",
- * "gpt-5.3-codex-spark" ↔ "gpt-5-3-codex-spark"). Without a model only account-wide windows bind;
- * scopes that name no model ("oauth-apps") never exclude anything.
- */
-export function windowApplies(name: string, model?: string): boolean {
-  const scope = windowScope(name);
-  if (!scope) return true;
-  if (!model) return false;
-  return `-${model.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-`.includes(`-${scope}-`);
-}
 
 /** The unnamed weekly window (never a 5h/session window). */
 export function weeklyWindow(limits: AccountLimits | undefined, now: number): LimitWindow | undefined {

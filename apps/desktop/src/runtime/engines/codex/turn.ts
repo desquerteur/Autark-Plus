@@ -22,7 +22,7 @@ import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from 
 import type { RpcClient, RpcNotification } from './rpc.ts';
 import { RpcError } from './rpc.ts';
 import type { CodexServer } from './server.ts';
-import { APPROVAL_METHODS, approvalResponse, declineUserInput } from './approvals.ts';
+import { APPROVAL_METHODS, approvalResponse, declineUserInput, refusalSteer, type CodexSecure } from './approvals.ts';
 import { accessPermissions, changePaths } from './access.ts'; // AF-013
 import { codexActions } from '../../access/classify.ts'; // AF-013
 import type { TurnAccess } from './isolation.ts';
@@ -34,6 +34,7 @@ import { CodeCalls, hostMissingText, nestedImageSteer } from '../code-mode.ts'; 
 import { codexHearsAudioNow } from './reads.ts'; // B-058 G7: recordings as localAudio for a model that hears them
 import { codexDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import { orStopped } from './helper-thread.ts'; // B-080: turn/start waits on the turn's signal
+import { verifiedCli } from '../managed-path.ts'; // 0.3.19: the row mark only under a verified CLI
 
 const OWN_ITEMS: Record<string, (item: Record<string, unknown>) => { name: string; args: unknown }> = {
   commandExecution: (item) => ({ name: 'shell', args: { command: item.command, cwd: item.cwd } }),
@@ -172,7 +173,7 @@ export function reasoningText(summary: unknown): { text?: string } {
  */
 export async function runCodexTurn(args: {
   server: CodexServer; rpc: RpcClient; threadId: string; input: EngineTurnInput; effort?: string; names: ToolNames;
-  control: TurnControl; now: () => number; context?: string; access?: TurnAccess; summary?: 'auto' | 'none'; helper?: boolean;
+  control: TurnControl; now: () => number; context?: string; secure?: CodexSecure; access?: TurnAccess; summary?: 'auto' | 'none'; helper?: boolean;
 }): Promise<EngineTurnResult> {
   const { server, rpc, threadId, input, names, control } = args;
   const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* UI listener errors never break a turn */ } };
@@ -202,7 +203,7 @@ export async function runCodexTurn(args: {
   let silent = false; // the cut ended the turn
   const early: RpcNotification[] = []; // notifications that arrive before turn/start answers
   const changed = new Map<string, string[]>(); // AF-013: fileChange item id → its paths
-  const code = new CodeCalls(emit, (wire) => names.ours(wire) !== undefined); // B-049 F9: exec/wait calls and nested marking
+  const code = new CodeCalls(emit, (wire) => names.ours(wire) !== undefined, !args.helper && verifiedCli('codex', server.cliVersion)); // B-049 F9: exec/wait calls and nested marking
 
   let finish!: (status: string, error: unknown) => void;
   const completed = new Promise<{ status: string; error: unknown }>((resolve) => { finish = (status, error) => resolve({ status, error }); });
@@ -236,6 +237,7 @@ export async function runCodexTurn(args: {
       case 'item/completed': {
         const item = isRecord(p.item) ? p.item : undefined;
         if (!item) break;
+        args.secure?.gate.seen(item);
         const type = str(item.type) ?? '';
         if (type === 'contextCompaction') {
           if (note.method === 'item/started') compacting = { at: args.now(), ...(contextTokens !== undefined ? { before: contextTokens } : {}) };
@@ -332,6 +334,15 @@ export async function runCodexTurn(args: {
       };
     }
     if (APPROVAL_METHODS.has(method)) {
+      if (args.secure) {
+        if (input.access) {
+          const decision = await input.access.decide('codex', codexActions(method, params, input.cwd, changed.get(str(params.itemId) ?? '') ?? []), input.signal);
+          if (!decision.allow) return approvalResponse(method, params, false, true);
+        }
+        const decision = await args.secure.gate.decide(method, params);
+        if (decision.refused && control.turnId) void rpc.request('turn/steer', { threadId, expectedTurnId: control.turnId, input: refusalSteer(decision.refused) }).catch(() => undefined);
+        return decision.response;
+      }
       // AF-013: with an access policy each request is judged by the agent's rules (and may wait for the person); else as before.
       if (!input.access || args.access === 'read') return approvalResponse(method, params, args.access !== 'read');
       const decision = await input.access.decide('codex', codexActions(method, params, input.cwd, changed.get(str(params.itemId) ?? '') ?? []), input.signal);
@@ -352,7 +363,7 @@ export async function runCodexTurn(args: {
   input.signal.addEventListener('abort', onAbort, { once: true });
   try {
     const hears = input.input.some((item) => item.type === 'audio') && await codexHearsAudioNow(rpc, input.model);
-    const params: Record<string, unknown> = { threadId, input: [...contextBlock(args.context), ...codexInput(input.input, hears)], model: input.model, ...accessPermissions(input.access, args.access ?? 'full', input.cwd) }; // AF-013: today's turnPermissions without a policy
+    const params: Record<string, unknown> = { threadId, input: [...contextBlock(args.context), ...codexInput(input.input, hears)], model: input.model, ...accessPermissions(input.access, args.access ?? 'full', input.cwd, args.secure?.sandbox) }; // AF-013: today's turnPermissions without a policy
     if (args.effort) params.effort = args.effort;
     if (args.summary) params.summary = args.summary; // D5: TurnStartParams.summary (ReasoningSummary)
     if (input.outputSchema) params.outputSchema = input.outputSchema;

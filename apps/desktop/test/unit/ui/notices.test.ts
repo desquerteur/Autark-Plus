@@ -31,10 +31,11 @@ test('providers follow the signals they read and can be removed', () => {
   assert.deepEqual(ids(visibleNotices.value), []);
 });
 
-test('the connection line: nothing while connected or still starting; Reconnecting…, Offline or the load error', () => {
+test('the connection line (shell/connection-line.ts, upstream quiet reconnect): nothing while connected or within the grace; the load error; never the lost connection text', () => {
   assert.equal(connectionNotice({ status: 'open', loaded: true, loadError: null }), null);
   assert.equal(connectionNotice({ status: 'connecting', loaded: false, loadError: null }), null);
-  assert.equal(connectionNotice({ status: 'connecting', loaded: true, loadError: null })?.text, 'Reconnecting…');
-  assert.equal(connectionNotice({ status: 'closed', loaded: false, loadError: null })?.text, 'Offline');
+  assert.equal(connectionNotice({ status: 'connecting', loaded: true, loadError: null }), null, 'no "Reconnecting…" on a short drop (quiet-reconnect.test.ts has the 5 s grace)');
+  assert.equal(connectionNotice({ status: 'closed', loaded: false, loadError: null }), null, 'no red "Offline" at once');
   assert.equal(connectionNotice({ status: 'open', loaded: true, loadError: 'Load failed' })?.tone, 'error');
+  assert.equal(connectionNotice({ status: 'open', loaded: true, loadError: 'Connection to the runtime was lost.' }), null);
 });

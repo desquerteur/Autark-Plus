@@ -12,14 +12,26 @@
 // tools are judged by the tool registry either way.
 // Owns: these turn/start settings. Never: judges a request (turn.ts asks `decide`).
 
+import path from 'node:path';
+import type { SecureSandbox } from './approvals.ts';
 import type { TurnAccessPolicy } from '../types.ts';
 import { turnPermissions, type TurnAccess } from './isolation.ts';
 
 const REVIEWER = 'user';
 
 /** turn/start settings for this turn: today's without a policy, else the mode's sandbox and approval policy. */
-export function accessPermissions(policy: TurnAccessPolicy | undefined, access: TurnAccess, cwd: string): Record<string, unknown> {
-  if (!policy || access === 'read') return turnPermissions(access);
+export function accessPermissions(policy: TurnAccessPolicy | undefined, access: TurnAccess, cwd: string, secure?: SecureSandbox): Record<string, unknown> {
+  if (!policy || access === 'read') return turnPermissions(access, secure);
+  if (secure) {
+    const base = turnPermissions(access, secure);
+    const network = policy.network && (secure.web === undefined || secure.web === 'yes');
+    if (policy.mode === 'read') return { approvalPolicy: 'never', approvalsReviewer: REVIEWER, sandboxPolicy: { type: 'readOnly', networkAccess: network } };
+    const within = (file: string, root: string) => { const rel = path.relative(path.resolve(root), path.resolve(file)); return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
+    const allowed = [cwd, ...policy.writable];
+    const roots = secure.write === 'all' ? allowed : allowed.flatMap((a) => (secure.write as string[]).flatMap((b) => within(a, b) ? [a] : within(b, a) ? [b] : []));
+    const sandbox = policy.mode === 'full' ? base.sandboxPolicy : { type: 'workspaceWrite', writableRoots: [...new Set(roots)], networkAccess: network, excludeTmpdirEnvVar: true, excludeSlashTmp: true };
+    return { ...base, approvalPolicy: policy.mode === 'ask' || policy.mode === 'full' || secure.commands === 'ask' ? 'untrusted' : 'on-request', sandboxPolicy: sandbox };
+  }
   const writable = { type: 'workspaceWrite', writableRoots: [cwd, ...policy.writable], networkAccess: policy.network, excludeTmpdirEnvVar: false, excludeSlashTmp: false };
   switch (policy.mode) {
     case 'read':

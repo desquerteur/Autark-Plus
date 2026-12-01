@@ -36,6 +36,7 @@ export function runtimeEnv(env: Record<string, string | undefined>, dataDir?: st
   const out: Record<string, string | undefined> = { ...env };
   delete out.ELECTRON_RUN_AS_NODE;
   delete out.NODE_OPTIONS;
+  delete out.WORKFORCE_PERSON_TOKEN; // Never pass person credentials to runtime children or agent shells.
   if (dataDir) out.AUTARK_DATA = dataDir;
   if (language?.trim()) out.AUTARK_SYSTEM_LANGUAGE = language.trim();
   return out;

@@ -67,6 +67,9 @@ export interface AccountLimits {
   stale?: boolean;
   /** B-044: banked resets (Codex only; absent = never reported). */
   resets?: LimitResets;
+  /** Upstream 21.11.2026: a reading of one window only (Claude's rate_limit_event) – merging keeps the others; any other reading
+   *  lists every account-wide window the plan has, so one it no longer sends (a plan without a 5-hour limit) is gone. Never stored. */
+  partial?: true;
 }
 
 export interface Account {

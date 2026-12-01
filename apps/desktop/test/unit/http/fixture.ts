@@ -15,6 +15,7 @@ import type { ClientScope, RpcResponse } from '../../../src/shared/api/protocol.
 import type { PwaApi } from '../../../src/runtime/rpc/extras.ts';
 import { ManualClock, memoryDb, silentLog } from '../devices/fakes.ts';
 
+export const PERSON_TOKEN = 'fixture-person-token-00000000000000';
 export const LAUNCH_TOKEN = 'launch-token-0123456789abcdefghijkl';
 export const DEVICE_TOKEN = 'device-token-0123456789abcdefghijkl';
 export const REMOVED_TOKEN = 'removed-token-0123456789abcdefghijk';
@@ -118,6 +119,7 @@ export function fixture(options: { port?: number; pwaEnabled?: boolean; bindHost
     mesh,
     staticDir: ui,
     launchToken: LAUNCH_TOKEN,
+    personToken: PERSON_TOKEN,
     bind: () => ({ host: options.bindHost ?? '127.0.0.1', port: options.port ?? 0 }),
     allowedHosts: options.allowedHosts,
     log: options.log ?? silentLog,

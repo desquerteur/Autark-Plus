@@ -1,0 +1,125 @@
+// The status line's one connection line, ported from upstream (Sicher-Runde 19.11.2026 D3–D5 and 0c345c92 "Quiet
+// reconnect", Konrad 24.11.2026 – Stanislaus: red banners and "Reconnecting" on every short drop) into Plus 27.11.2026:
+// calm and the same while the PC is away – "Office-PC not reachable · reconnecting by itself · as of 14:02" – instead of
+// "Reconnecting…"/"Offline" flipping with every retry; it comes only after the connection was down DOWN_GRACE_MS (5 s:
+// a resume's quick new socket or a short drop shows nothing at all), and it is quiet (info, never red or amber). It
+// stands for every action that failed meanwhile – none of them is a toast of its own (lib/toasts.ts toastError); what
+// did not go out at all is said once in one quiet toast when the connection is back (unsentToast). On the desktop the
+// line names Autark's engine. "Connection to the runtime was lost." (rpc-error.ts LOST_TEXT) is never a line of its own.
+// Plus difference: a phone the PC refused (4401/4403/4404) is App.tsx's screen in Plus (Plus #44), so this line stays
+// out of the way then instead of saying "not reachable" over it. Plus keeps no offline copy of the data, so "as of" is
+// the moment the connection went away.
+// Its actions never forget anything: Try now (rpc.refresh), on Android Choose PC (the app's PC picker).
+// Owns: the line's text, tone and actions (connectionLine, pure), the facts it reads (connectionFacts) and the down
+// timer (watchConnection). Never: renders (StatusLine.tsx via notices.ts connectionNotice), reconnects or pairs itself.
+
+import { effect, signal } from '@preact/signals';
+import { LOST_TEXT, refresh, rpc } from '../lib/rpc.ts';
+import type { ConnectionStatus } from '../lib/rpc.ts';
+import type { Refusal } from '../lib/refusal.ts';
+import { logTime } from '../lib/format.ts';
+import { platform } from '../lib/platform.ts';
+import { systemInfo } from '../lib/store.ts';
+import { pushToast, unsent } from '../lib/toasts.ts';
+import { isAndroidApp } from '../pwa/native.ts';
+import { phoneCompanies, phoneStatus, showPcs } from '../pwa/phone-companies.ts';
+import type { Notice, NoticeAction } from './notices.ts';
+
+/** How long the connection is down before the line shows (Konrad 24.11.2026: a drop under 5 s shows nothing at all). */
+export const DOWN_GRACE_MS = 5_000;
+/** The line's place in the status line: above everything else (NOTICE_PRIORITY.connection). */
+export const CONNECTION_PRIORITY = 100;
+
+export interface ConnectionFacts {
+  status: ConnectionStatus;
+  loaded: boolean;
+  loadError: string | null;
+  /** The PC refused this phone (App.tsx says so in Plus; the line stays out of its way). */
+  refused: Refusal | null;
+  /** Not open for longer than DOWN_GRACE_MS (watchConnection). */
+  down: boolean;
+  /** When the connection went away (null while open). */
+  downSince: number | null;
+  /** When the shown data was saved, while it is this device's copy (Plus keeps none: null). */
+  cachedAt: number | null;
+  /** The PC's name as the phone knows it ('' when it knows none). */
+  pc: string;
+  desktop: boolean;
+  /** Inside the Android app (Choose PC). */
+  android: boolean;
+  /** Text of a lost connection (rpc LOST_TEXT): never a line of its own. */
+  lostText: string;
+  now: number;
+}
+
+export interface ConnectionActions { tryNow(): unknown; choosePc(): unknown }
+
+/** The line, or null while all is well (or within the grace, or while App.tsx shows a refusal). */
+export function connectionLine(facts: ConnectionFacts, act: ConnectionActions): Notice | null {
+  const tryNow: NoticeAction = { label: 'Try now', run: act.tryNow };
+  const choosePc: NoticeAction = { label: 'Choose PC', run: act.choosePc };
+  const pc = facts.pc || 'Your PC';
+  const line = (tone: Notice['tone'], text: string, actions: NoticeAction[]): Notice => ({ id: 'connection', tone, text, detail: text, actions, priority: CONNECTION_PRIORITY });
+  if (facts.status === 'open') {
+    return facts.loadError && facts.loadError !== facts.lostText ? line('error', facts.loadError, [tryNow]) : null;
+  }
+  if (!facts.desktop && facts.refused !== null) return null;
+  if (!facts.down) return null;
+  // the connection away: one quiet line (info, never red or amber – Konrad 24.11.2026), the same for every failed action
+  if (facts.desktop) {
+    return facts.loaded ? line('info', 'Autark’s engine is not answering · reconnecting by itself', [tryNow]) : line('info', 'Autark’s engine is starting…', []);
+  }
+  const asOf = facts.cachedAt ?? (facts.loaded ? facts.downSince : null);
+  const text = `${pc} not reachable · reconnecting by itself${asOf ? ` · as of ${logTime(asOf, facts.now)}` : ''}`;
+  return line('info', text, facts.android ? [tryNow, choosePc] : [tryNow]);
+}
+
+/** When the connection went away (null while open) and whether that is longer than DOWN_GRACE_MS. */
+export const downSince = signal<number | null>(null);
+export const down = signal(false);
+
+/** The PC's name as this page knows it: the Android app's link, its current company's PC, the PC's own system info. */
+function pcName(): string {
+  const name = phoneStatus.value?.pc ?? phoneCompanies.value.find((company) => company.current)?.pc ?? systemInfo.value?.deviceName ?? '';
+  return name.trim().slice(0, 40);
+}
+
+/** What the line needs beyond the status line's own state, read from the signals (reactive inside a provider). */
+export function connectionFacts(state: Pick<ConnectionFacts, 'status' | 'loaded' | 'loadError'>): ConnectionFacts {
+  const desktop = platform === 'desktop';
+  return {
+    ...state, refused: desktop ? null : rpc.refused.value, down: down.value, downSince: downSince.value, cachedAt: null,
+    pc: desktop ? '' : pcName(), desktop, android: isAndroidApp(), lostText: LOST_TEXT, now: Date.now(),
+  };
+}
+
+export const CONNECTION_ACTIONS: ConnectionActions = { tryNow: refresh, choosePc: showPcs };
+
+/** The one quiet toast for what did not go out while the connection was away (lib/toasts.ts unsent), or null. */
+export function unsentToast(titles: readonly string[]): { title: string; body: string; tone: 'info' } | null {
+  if (!titles.length) return null;
+  return { title: titles.length === 1 ? 'Not sent while the connection was away' : `${titles.length} things not sent while the connection was away`, body: titles.join(' · '), tone: 'info' };
+}
+
+/**
+ * Follows the connection's status: the first moment it is not open (the retries' connecting/closed flips keep it), and
+ * one timeout to DOWN_GRACE_MS after it – never polling. While it is open, what did not go out meanwhile (unsent) is said
+ * once in one quiet toast. Returns the stop.
+ */
+export function watchConnection(status: { value: ConnectionStatus }, now: () => number = Date.now): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const stop = effect(() => {
+    if (status.value === 'open') {
+      if (timer) { clearTimeout(timer); timer = null; }
+      downSince.value = null;
+      down.value = false;
+      const toast = unsentToast(unsent.value);
+      if (toast) { unsent.value = []; pushToast(toast); }
+      return;
+    }
+    if (downSince.peek() !== null) return;
+    downSince.value = now();
+    timer = setTimeout(() => { timer = null; down.value = true; }, DOWN_GRACE_MS);
+  });
+  return () => { stop(); if (timer) clearTimeout(timer); timer = null; };
+}

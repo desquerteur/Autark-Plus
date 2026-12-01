@@ -1,0 +1,34 @@
+# Owns: compile and exercise the unprivileged shell-job role on Windows; never installs the desktop broker service.
+name: Windows shell ownership
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shell-job:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Compile broker and test real per-call ownership, cancellation, background work and pipe drain
+        env:
+          AUTARK_SHELL_JOB_TEST: '1'
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test test/unit/tools/shell-job.test.ts test/unit/tools/shell-windows.test.ts test/unit/tools/run-command-masking.test.ts
+          exit $LASTEXITCODE

@@ -17,7 +17,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
 
-const OWNER: ClientScope = { kind: 'owner' };
+const OWNER: ClientScope = { kind: 'owner', person: true }; // Interactive desktop, not a launch-token script.
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo'] };
 const BROWSER: ClientScope = { kind: 'device', deviceId: 'dev_browser00001', capabilities: ['chat'] };
 /** DEV2 tiers: a full-access phone with the opt-in 'permissions' capability, on a secure transport or plain LAN http. */

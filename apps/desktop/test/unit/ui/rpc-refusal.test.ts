@@ -47,6 +47,16 @@ test('RefusalMemory: blocked storage still keeps 4403 for this page', () => {
   assert.equal(none.closed(4401, 'tok_a'), 4403);
 });
 
+test('RefusalMemory: 4404 (this PC does not know the token, Plus #44) is its own refusal and never reads as removed', () => {
+  const storage = new MapStorage();
+  const page = new RefusalMemory(() => storage);
+  assert.equal(page.closed(4404, 'tok_a'), 4404);
+  assert.equal(storage.getItem(REVOKED_KEY), null, 'unknown here leaves no revoked marker');
+  assert.equal(page.closed(4403, 'tok_a'), 4403);
+  assert.equal(page.closed(4404, 'tok_a'), 4404, 'another PC that does not know a revoked token still says unknown, not removed');
+  assert.equal(storage.getItem(REVOKED_KEY), tokenMark('tok_a'), 'and leaves the marker of the PC that removed it alone');
+});
+
 // ------------------------------------------------------------------ the RPC client itself
 
 class FakeSocket {

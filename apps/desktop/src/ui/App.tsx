@@ -8,6 +8,8 @@
 // rpc.refused). Feedback 16.11.2026 F15: inside the Android app a refusal first goes to the app, which tries the
 // company's next PC (pwa/native.ts reportRefusals), Pair again pairs over this company instead of forgetting it, and the
 // offline sub line says that the phone keeps trying (and which PC, when the app names it).
+// 19.11.2026 upstream D5 (Plus #44): a PC that does not know this phone's token at all (4404 – the company's roster has not
+// reached it yet) is said as that – never the pairing screen, never 'no longer paired'; the Android app tries the next PC.
 // Owns: the pre-load fallbacks and the top-level error boundary. Never: data loading itself
 // (main.tsx starts it) or any write to the PC while offline (feedback written there waits in the page's outbox).
 
@@ -42,22 +44,23 @@ function hashToken(): boolean {
   return /(?:^#|&)token=/.test(location.hash);
 }
 
-function BootNote(props: { text: string; detail?: string; repair?: boolean }) {
+function BootNote(props: { text: string; detail?: string; repair?: boolean; choose?: boolean }) {
   return (
     <div class="boot boot-note" role="alert">
       <p>{props.text}</p>
       {props.detail && <p class="muted">{props.detail}</p>}
       {rpc.status.value === 'connecting' && <Spinner size={16} />}
-      {props.repair && isAndroidApp() && <button type="button" class="button secondary" onClick={() => showPcs()}>Choose PC</button>}
+      {(props.repair || props.choose) && isAndroidApp() && <button type="button" class="button secondary" onClick={() => showPcs()}>Choose PC</button>}
       {props.repair && isPhoneApp() && <button type="button" class="button" onClick={pairAgain}>Pair again</button>}
     </div>
   );
 }
 
 /** The offline view's fixed sub line: why it is read-only, the PC the phone keeps trying (when the app names it), the list's age. */
-function offlineLine(accessOff: boolean | undefined, at: number): string {
+function offlineLine(accessOff: boolean | undefined, at: number, unknown?: boolean): string {
   if (accessOff) return `Not paired · ${relative(at)}`;
-  const pc = phoneStatus.value?.pc ?? phoneCompanies.value.find((company) => company.current)?.pc;
+  if (unknown) return `${unknownText()} · ${relative(at)}`;
+  const pc = trying();
   return `Offline · trying ${pc ? `${pc} ` : ''}again · ${relative(at)}`;
 }
 
@@ -85,7 +88,7 @@ function OfflineRow(props: { task: TaskView; when?: string }) {
  * feedback (feedback 16.11.2026, F22: the cell was missing here) – a report waits in this page's outbox
  * (feedback/outbox.ts) until the PC is reachable, so the cell is there whatever the PC allowed last.
  */
-function OfflineTodos(props: { snapshot: TodoSnapshot; accessOff?: boolean }) {
+function OfflineTodos(props: { snapshot: TodoSnapshot; accessOff?: boolean; unknown?: boolean }) {
   const { snapshot } = props;
   const [laterOpen, setLaterOpen] = useState(false);
   const now = Date.now();
@@ -93,9 +96,10 @@ function OfflineTodos(props: { snapshot: TodoSnapshot; accessOff?: boolean }) {
   return (
     <div class="offline-view">
       <Header class="offline-header" title="My day" twoLine cells={[feedbackCell(true)]}
-        sub={<span class="offline-badge" role="status">{offlineLine(props.accessOff, snapshot.at)}</span>} />
+        sub={<span class="offline-badge" role="status">{offlineLine(props.accessOff, snapshot.at, props.unknown)}</span>} />
       <FeedbackMenu />
       {props.accessOff && <p class="offline-note">{accessOffDetail()}</p>}
+      {props.unknown && <p class="offline-note">{unknownDetail()}</p>}
       <div class="offline-body">
         {split.now.length
           ? <ul class="offline-list">{split.now.map((task) => <OfflineRow key={task.id} task={task} />)}</ul>
@@ -133,6 +137,12 @@ let unreachable = false;
 
 // 10.11.2026: the Android app keeps every PC of the company – another one may still accept it, so Choose PC comes before
 // Pair again. 16.11.2026 (F15): the app has already tried the company's other online PCs (pwa/native.ts reportRefusals).
+/** The PC this phone is trying (when the app names it), for the 4404 line. */
+const trying = (): string | undefined => phoneStatus.value?.pc ?? phoneCompanies.value.find((company) => company.current)?.pc;
+/** 4404: the PC does not know this phone yet – nothing to pair again, the roster reaches it (or another PC answers). */
+const unknownText = (): string => `${trying() ?? 'This PC'} doesn't know this phone yet`;
+const unknownDetail = (): string => `Your other PCs haven't told it about this phone yet. ${isAndroidApp() ? 'The app tries your other PCs; you can also choose one.' : 'This page keeps trying.'}`;
+
 const accessOffDetail = (): string => `This PC no longer accepts this phone. ${isAndroidApp() ? 'Choose another PC, or tap' : 'Tap'} Pair again, enter the PC's Remote ID, then accept on the PC.`;
 
 function Root() {
@@ -150,8 +160,9 @@ function Root() {
     if (pairingError.value) return <BootNote text="Pairing failed." detail={pairingError.value} />;
     if (away && platform === 'pwa' && !hasDeviceToken() && !hashToken()) return <AccessRequest />;
     if (refused === 4403) return <AccessRequest removed />;
-    if (away && offlineSnapshot.value) return <OfflineTodos snapshot={offlineSnapshot.value} accessOff={refused === 4401} />;
+    if (away && offlineSnapshot.value) return <OfflineTodos snapshot={offlineSnapshot.value} accessOff={refused === 4401} unknown={refused === 4404} />;
     if (refused === 4401) return <BootNote text="This device is no longer paired." detail={accessOffDetail()} repair />;
+    if (refused === 4404) return <BootNote text={`${unknownText()}.`} detail={unknownDetail()} choose />; // never the pairing screen
   }
   return <Shell />;
 }

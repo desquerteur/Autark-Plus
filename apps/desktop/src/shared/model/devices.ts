@@ -62,6 +62,8 @@ export interface Device {
   personId?: string;
   /** B-081: this PC joined that PC – as its CEO (everything the same) or as an employee there (files stay there). */
   joinedAs?: 'ceo' | 'employee';
+  /** Upstream 24.11.2026: this linked PC refuses the plan logins this PC sends it ('forbidden'; runtime/devices/logins-refused.ts, memory only) – Settings › Devices says so. */
+  loginsRefused?: { at: number };
 }
 
 export interface PwaState {

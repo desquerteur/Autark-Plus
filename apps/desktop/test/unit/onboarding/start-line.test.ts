@@ -125,12 +125,12 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
   assert.match(fallback.answer, /^Hi Lena Hess, I'm your Manager/);
 });
 
-test('every shipped language has the five questions; other languages get English; careful access asks for its own area', () => {
+test('every shipped language has the five questions; other languages get English; Secure mode asks for its own area', () => {
   const h = withServices(harness());
   for (const [code, expected] of [['de-AT', 'de'], ['fr', 'fr'], ['es-MX', 'es'], ['en-GB', 'en'], ['it', 'en'], ['', 'en'], [undefined, 'en']] as const) assert.equal(welcomeLanguage(code), expected, String(code));
   for (const code of ['de', 'fr', 'es', 'en']) {
     for (const careful of [false, true]) {
-      h.settings.update({ profile: { language: code, pcAccess: careful ? 'careful' : 'whole' } });
+      h.settings.update({ profile: { language: code }, security: { mode: careful ? 'secure' : 'trust' } });
       const { start, answer: text } = setupLines(h.services);
       assert.match(start, START[code], `${code}: its own start line`);
       assert.doesNotMatch(start, /\{\{|<!--|\u0000|\n/, `${code}: one clean line`);
@@ -144,7 +144,7 @@ test('every shipped language has the five questions; other languages get English
       assert.match(text, careful ? /(eigenen Bereich|propre espace|propio espacio|own area)/ : /(ganz offen|entièrement ouvert|totalmente abierto|fully open)/, `${code} ${careful}`);
     }
   }
-  h.settings.update({ profile: { language: 'it', pcAccess: 'whole', name: '' } });
+  h.settings.update({ profile: { language: 'it', name: '' }, security: { mode: 'trust' } });
   assert.match(setupLines(h.services).answer, /^Hi, I'm your Manager/, 'no name leaves no gap');
 });
 

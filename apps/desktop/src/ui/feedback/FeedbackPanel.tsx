@@ -15,8 +15,14 @@
 // "Send again". The report carries its kind (AF-003, below), the device it was written on
 // (client.ts), the dictation's recordings while "Recording" is on and an attached Android crash report
 // (FeedbackRows.tsx); a recording or a crash report alone is enough to send.
-// Owns: the dock's form and submitting it. Never: starts an app change, requests a login, opens a browser or discards
-// a failed submission.
+// Owner 24.11.2026 ("kein PC hat Vorrang, jeder PC ist gleich"; after a lost connection the dock said "Not sent" and could
+// not be closed – upstream e9ae38bb, ported to Plus 27.11.2026): the close arrow stands in every state – draft, sending,
+// sent, held, not sent, filed – and closing loses nothing (the report is in this page's outbox or on the PC). A window
+// whose runtime is away sends itself, straight to the mailbox (outbox.ts directRoute); "Send again" shows only while a new
+// try can go – the device is online and no "Send again" of this result failed; a failed one takes it away and the line
+// says the report goes by itself (the outbox and the runtime send it again quietly).
+// Owns: the dock's form and submitting it. Never: starts an app change, requests a login, opens a browser, discards
+// a failed submission or holds the app: nothing here blocks a close.
 // AF-003 (Autark-Plus): the report has a kind after all – "Bug | Idea" at the start of the attachments row (one radio
 // group; the field's placeholder follows it), sent as feedback.create `kind` (outbox.ts); the sent toast has Copy for
 // the report number (delivery.ts announceSent). Autark-Plus: a report saved on the PC that did not go to the team
@@ -35,7 +41,7 @@ import { useDictation } from './bridge.ts';
 import { currentClient } from './client.ts';
 import { appendDraftText, canSubmit, clearDraft, DRAFT_KINDS, draftKind, feedbackDraft, reportText, sentDraft, shownDraft, updateDraft } from './draft.ts';
 import type { DraftKind, FeedbackDraft } from './draft.ts';
-import { announceSent, canSendAgain, closesAtOnce, doneText, heldText, notSentLine, sendAgainLabel, sendLabel, sendReport, useFeedbackSending } from './delivery.ts';
+import { announceSent, canSendAgain, closesAtOnce, doneText, heldText, notSentLine, sendAgainFailedLine, sendAgainLabel, sendLabel, sendReport, useFeedbackSending } from './delivery.ts';
 import { talkError, talkState } from './FeedbackButton.tsx';
 import { FeedbackInboxEntry } from './FeedbackInbox.tsx';
 import { FeedbackPrivacyNote } from './FeedbackPrivacy.tsx';
@@ -119,6 +125,19 @@ function focusBack(): void {
   });
 }
 
+/** Whether the device has a network (the browser's own word); false takes "Send again" away until it is back. */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(typeof navigator === 'undefined' || navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
+  return online;
+}
+
 /** The field grows with its text (one line to start; feedback.css caps it, then it scrolls). */
 function fitField(area: HTMLTextAreaElement | null): void {
   if (!area) return;
@@ -140,6 +159,8 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
   const [done, setDone] = useState<ReportLine | null>(null);
   const [held, setHeld] = useState(false); // the PC was not reached: the report waits in this page (outbox.ts)
   const [tried, setTried] = useState(false); // a feedback.send went out for the done report (else it was only saved)
+  const [againFailed, setAgainFailed] = useState(false); // a "Send again" of this result did not go: the report goes by itself
+  const online = useOnline();
   const submitting = useRef(false);
   const mounted = useRef(true);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -209,8 +230,10 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
       const report = await sendReport(id);
       if (closesAtOnce(report, null)) { props.onClose(); announceSent(report); focusBack(); return; }
       setDone(report);
+      setAgainFailed(true); // not confirmed again: no third try by hand
     } catch (err) {
-      setError(notSentLine(err));
+      setAgainFailed(true);
+      setError(sendAgainFailedLine(err));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -225,9 +248,12 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
       <div class="feedback-dock done" role="group" aria-label="Feedback">
         {report && (report.status !== 'sent' || issue) && can('feedback.fileIssue') && <IssueOffer line={report} onFiled={setDone} />}
         <div class="feedback-dock-main">
+          <button type="button" class="icon-button feedback-close" aria-label="Close – your report is kept" title="Close (Esc) – your report is kept" onClick={props.onClose}>
+            <Icon name="arrow-down" size={18} />
+          </button>
           <p class="feedback-done">{issue ? 'Filed on GitHub.' : report ? doneText(report, tried || (sending === false ? false : undefined)) : heldText(waitsIn())}</p>
           <p class="feedback-message" role="alert" title={error ?? undefined}>{error}</p>
-          {report && canSendAgain(report.status, sending)
+          {report && canSendAgain(report.status, sending, againFailed, online)
             ? <button type="button" class="button primary feedback-send feedback-again" disabled={busy} onClick={() => void again(report.id)}>{sendAgainLabel(busy)}</button>
             : <button type="button" class="button primary feedback-send" onClick={props.onClose}>Close</button>}
         </div>

@@ -1,5 +1,5 @@
 // Paths in agent messages (src/ui/workspace/path-links.ts, B-081): which link targets and code spans are absolute paths
-// (no network paths), the marked tokenizers and renderers that mark them with data-path (never an href; Windows targets
+// (local-network UNC requires person consent), the tokenizers and renderers that mark them with data-path (never an href; Windows targets
 // as written; the enclosing link or control wins), and what a click opens – on the author agent's
 // home PC first, then this PC, as a folder, media or file tab in the global pane; on neither PC the tab on the PC asked
 // first (its not-found page); an offline or unlinked home PC one toast; without files.readPath nothing asked, one toast why.
@@ -12,7 +12,7 @@ import { Marked } from 'marked';
 import type { PathRead } from '../../../src/shared/api/methods-files.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { SystemInfo } from '../../../src/shared/model/system.ts';
-import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { rpc, RpcError } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { agents, systemInfo } from '../../../src/ui/lib/store.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
@@ -20,7 +20,7 @@ import { tabsOf } from '../../../src/ui/workspace/pages.ts';
 import { NO_PATH_READ, openPathLink, pathIn, pathRenderer, pathTokenizer, plainInControl } from '../../../src/ui/workspace/path-links.ts';
 import { readFileSync } from 'node:fs';
 
-test('pathIn: absolute Windows and posix paths; a code span needs two posix segments; globs, placeholders and network paths are text', () => {
+test('pathIn: local paths and local-network UNC; public hosts, globs and placeholders are text', () => {
   for (const path of ['C:\\Users\\ann\\Workforce\\a.md', 'C:/Users/ann/Workforce/openautark/README.md', 'C:/Users/ann/Workforce/', 'd:\\', 'C:\\w\\.git\\_draft\\a.md', '/home/me/report.txt', 'C:/My Docs/R&D.md']) {
     assert.equal(pathIn(path, false), path, path);
     assert.equal(pathIn(path, true), path, `${path} (span)`);
@@ -34,7 +34,7 @@ test('pathIn: absolute Windows and posix paths; a code span needs two posix segm
     'C:\\Users\\<name>\\x', 'C:/x/{README.md,handoff.json}', 'C:/x/*.md', 'C:/x/a?.md', 'C:/x/a.md | head', '"C:/x/a.md"', '', '   ', 'C:',
     `C:/${'a'.repeat(1030)}`,
     // network paths: a click would make this PC dial (and sign in to) the host the message names
-    '\\\\nas\\share\\a.jpg', '\\\\evil.example\\share\\report.pdf', '\\\\?\\UNC\\evil\\s\\x', '//evil.example/share/x', '/\\evil.example\\share\\x', '/\\evil/share/x']) {
+    '\\\\evil.example\\share\\report.pdf', '\\\\?\\UNC\\evil\\s\\x', '//evil.example/share/x', '/\\evil.example\\share\\x', '/\\evil/share/x']) {
     assert.equal(pathIn(text, false), undefined, text);
     assert.equal(pathIn(text, true), undefined, `${text} (span)`);
   }
@@ -72,8 +72,9 @@ test('the renderers: a Windows link target keeps its backslashes; the enclosing 
   assert.equal(marked.parse('[`C:\\x\\a.md`](C:\\y\\b.md) then `/srv/a/b.txt`') as string,
     '<p><a data-path="C:\\y\\b.md" title="C:\\y\\b.md"><code>C:\\x\\a.md</code></a> then <code data-path="/srv/a/b.txt" title="/srv/a/b.txt">/srv/a/b.txt</code></p>\n',
     'one path per link; a code span after the link is a path again');
-  // network paths: no data-path
-  assert.doesNotMatch(marked.parse('[share](\\\\nas\\share\\a.jpg) `\\\\evil.example\\share\\report.pdf` [w](//evil.example/x)') as string, /data-path/);
+  // Local-network UNC keeps its exact separators; public hosts stay text.
+  assert.equal(target('[share](\\\\nas\\share\\a.jpg)'), '\\\\nas\\share\\a.jpg');
+  assert.doesNotMatch(marked.parse('`\\\\evil.example\\share\\report.pdf` [w](//evil.example/x)') as string, /data-path/);
 });
 
 test('plainInControl: inside a button or label a path is plain text again; elsewhere it stays a path', () => {
@@ -103,6 +104,80 @@ function stubRpc(answers: Record<string, Answer>): Array<{ path: string; device?
 }
 
 const lastTab = () => tabsOf('global').at(-1);
+
+test('UNC links accept local hosts only, without relaxing protocol-relative and namespace exclusions', () => {
+  for (const host of ['nas', 'wsl$', 'NAS.local', 'pc.home.arpa', '192.168.1.5', '172.16.1.2', '10.1.2.3', '127.0.0.1']) {
+    const path = `\\\\${host}\\share\\a.md`;
+    assert.equal(pathIn(path, false), path);
+    assert.equal(pathIn(path, true), path);
+  }
+  for (const host of ['evil.example', '8.8.8.8', '172.32.0.1', '192.168.999.5', 'name@nas', 'nas:445']) {
+    assert.equal(pathIn(`\\\\${host}\\share\\a.md`, false), undefined, host);
+  }
+  assert.equal(pathIn('\\\\nas', false), undefined);
+  assert.equal(pathIn('//nas/share/x', false), undefined);
+});
+
+for (const choice of ['allow', 'decline', 'allow-fails', 'read-fails', 'ordinary-error'] as const) {
+  test(`UNC consent: ${choice}, bounded retry and no tab before authorization`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const real = rpc.call;
+    t.after(() => { rpc.call = real; session.value = null; agents.value = []; systemInfo.value = null; toasts.value = []; });
+    session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+    systemInfo.value = { deviceId: 'dev_here' } as SystemInfo;
+    agents.value = [];
+    toasts.value = [];
+    const path = '\\\\nas\\share\\consent.md';
+    const calls: string[] = [];
+    let reads = 0;
+    const before = tabsOf('global').length;
+    const refusal = () => new RpcError({ code: 'forbidden', message: 'Confirm host', details: { netHost: 'nas' } });
+    (rpc as unknown as { call: unknown }).call = async (method: string, params: { path?: string; device?: string; host?: string }) => {
+      calls.push(method);
+      assert.equal(tabsOf('global').length, before, 'no tab before the read succeeds');
+      if (method === 'files.allowHost') {
+        assert.deepEqual(params, { host: 'nas' }, 'consent is recorded on the requesting CEO PC');
+        if (choice === 'allow-fails') throw new Error('Consent rejected');
+        return { host: 'nas' };
+      }
+      assert.equal(method, 'files.readPath');
+      assert.equal(params.path, path);
+      assert.equal(params.device, undefined, 'retry keeps the original local target PC');
+      if (choice === 'ordinary-error') throw new Error('Offline');
+      if (++reads === 1 || choice === 'read-fails') throw refusal();
+      return { path, state: 'text', size: 0, stamp: '' };
+    };
+    const asked: string[] = [];
+    await openPathLink(path, undefined, async (host) => { asked.push(host); return choice !== 'decline'; });
+    assert.deepEqual(asked, choice === 'ordinary-error' ? [] : ['nas']);
+    assert.deepEqual(calls, choice === 'ordinary-error' || choice === 'decline' ? ['files.readPath'] : choice === 'allow-fails' ? ['files.readPath', 'files.allowHost'] : ['files.readPath', 'files.allowHost', 'files.readPath']);
+    if (choice === 'allow') assert.equal(lastTab()?.id, `file:${path}`);
+    else assert.equal(tabsOf('global').length, before);
+    assert.equal(toasts.value.length, choice === 'allow' || choice === 'decline' ? 0 : 1);
+  });
+}
+
+test('UNC consent for a linked home PC records consent locally and retries on that same PC', async (t) => {
+  const real = rpc.call;
+  t.after(() => { rpc.call = real; session.value = null; agents.value = []; systemInfo.value = null; });
+  session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+  systemInfo.value = { deviceId: 'dev_here' } as SystemInfo;
+  agents.value = [{ id: 'ag_far', name: 'Far', deviceId: 'dev_note' } as Agent];
+  const path = '\\\\nas\\share\\linked-consent.md';
+  const calls: Array<{ method: string; params: object }> = [];
+  (rpc as unknown as { call: unknown }).call = async (method: string, params: object) => {
+    calls.push({ method, params });
+    if (calls.length === 1) throw new RpcError({ code: 'forbidden', message: 'Confirm host', details: { netHost: 'nas' } });
+    return method === 'files.allowHost' ? { host: 'nas' } : { path, state: 'text', size: 0, stamp: '' };
+  };
+  await openPathLink(path, 'ag_far', async (host) => host === 'nas');
+  assert.deepEqual(calls, [
+    { method: 'files.readPath', params: { path, device: 'dev_note' } },
+    { method: 'files.allowHost', params: { host: 'nas' } },
+    { method: 'files.readPath', params: { path, device: 'dev_note' } },
+  ]);
+  assert.equal(lastTab()?.id, `file@dev_note:${path}`);
+});
 
 test('openPathLink: home PC first, then this PC; folder, media or file tab in the global pane; not found anywhere: the home PC\'s tab', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // toasts expire by timer

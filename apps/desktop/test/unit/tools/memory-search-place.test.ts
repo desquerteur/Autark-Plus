@@ -1,5 +1,6 @@
-// Owner's rule (f) for the main AI's memory search: knowledge.find searches the whole memory tree unless the caller names
-// folders (`in`: "memory/…"; code names no part of memory). Rule (e) – "without an embedder it says it matched words" – ended
+// knowledge.find searches the caller-visible memory tree unless the caller names folders (`in`: "memory/…").
+// Shared folders are searchable; another agent's private memory is never visible, even with an explicit folder.
+// Rule (e) – "without an embedder it says it matched words" – ended
 // with the word index (lane find 14.11.2026): every find matches by words now, so its output carries no such note.
 // Owns: these assertions only. Never: real models, network or timers.
 
@@ -22,16 +23,24 @@ function world() {
   return { ...f, vera, wes, ctxOf };
 }
 
-test('knowledge.find searches the whole tree, or the memory folders the caller names – no folder chosen by code', async () => {
+test('knowledge.find searches shared and own memory, respecting explicit folders without exposing another agent', async () => {
   const f = world();
   f.knowledge.memoryWrite({ folder: 'agents/ag_vera', title: 'Schnittliste Brenner', text: 'Die Schnittliste für die Kanzlei Brenner liegt beim Projekt.' });
   f.knowledge.memoryWrite({ folder: 'company/kunden', title: 'Versandregel Kanzlei Brenner', text: 'Die Kanzlei Brenner nimmt Unterlagen nur per Einschreiben an.' });
+  f.knowledge.memoryWrite({ folder: 'agents/ag_wes', title: 'Webseite Kanzlei Brenner', text: 'Die Webseite der Kanzlei Brenner wird erneuert.' });
   const all = textOf(await tool('knowledge.find').run({ query: 'Kanzlei Brenner', kinds: ['note'] }, f.ctxOf(f.wes)));
-  assert.match(all, /Schnittliste Brenner/, 'another agent\'s folder is part of the tree');
+  assert.doesNotMatch(all, /Schnittliste|ag_vera/, 'private titles and folder metadata stay hidden');
+  assert.match(all, /Webseite Kanzlei Brenner/, 'own private memory remains searchable');
   assert.match(all, /Versandregel Kanzlei Brenner/);
+  const privateFolder = textOf(await tool('knowledge.find').run({ query: 'Kanzlei Brenner', in: ['memory/agents/ag_vera'], kinds: ['note'] }, f.ctxOf(f.wes)));
+  assert.match(privateFolder, /^Nothing fits\./, 'naming a private folder does not grant access');
+  assert.doesNotMatch(privateFolder, /Schnittliste|ag_vera/);
+  const own = textOf(await tool('knowledge.find').run({ query: 'Kanzlei Brenner', in: ['memory/agents/ag_vera'], kinds: ['note'] }, f.ctxOf(f.vera)));
+  assert.match(own, /Schnittliste Brenner/, 'the same note is visible to its actual owner');
   const named = textOf(await tool('knowledge.find').run({ query: 'Kanzlei Brenner', in: ['memory/company/kunden'] }, f.ctxOf(f.wes)));
   assert.match(named, /Versandregel Kanzlei Brenner/);
   assert.doesNotMatch(named, /Schnittliste/, 'the folder the caller named, no other');
+  assert.doesNotMatch(named, /Webseite/, 'explicit shared folders exclude even own private memory');
 });
 
 test('without an embedder knowledge.find matches the words – an inflection and a compound too – and says nothing about an embedder', async () => {

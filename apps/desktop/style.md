@@ -117,3 +117,14 @@ screen's look changes.
 
 ## Agent profile hint containment (27 November 2026)
 - The standalone hint below **From you** is a block within its section. It keeps the existing 12 px muted type, single line and ellipsis, but cannot widen the profile scroll area at narrow desktop widths (720 px window with sidebar) or on phones. No colors, spacing, fonts or other row hints change.
+
+## Secure / Trust policy settings (upstream 0.3.22)
+- UNC file links reuse existing file-link styling; only local-network backslash UNC hosts become clickable. Before first access, the standard confirm dialog names the host, explains Windows sign-in, and offers Cancel / Open. Existing dialog typography, theme colors, spacing and focus handling are unchanged; no new images or CSS.
+- Security remains after Secrets; Plus Appearance and Personality sections remain unchanged.
+- Uses existing settings rows, segmented controls, theme tokens and fonts; no new images or hardcoded colours.
+- security.css owns sec-* rules: topic headings 14px, notes/lists 12px, confirmation 13px, plain px – the app-wide Scale zoom (appearance.css) scales them; no --ui-text token exists.
+- Topic header minimum 30px; 8px gaps, 6px action gaps, 12px block padding; 112px minimum Edit/confirmation action width.
+- Scoped folders, apps and sites use wrapping removable chips; inactive lists remain visible at .55 opacity (no layout shift).
+- Mode and critical agreements require Edit, then Yes, change it. Mode hints reserve two lines. Requests remain at the page end.
+- Setup preserves the Plus four-step assistant, replacing old access choices with Trust AI / Secure radio rows and retaining the library tick.
+- Secure status notice and spotlight open Security settings rather than changing access in one click.

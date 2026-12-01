@@ -20,6 +20,7 @@ import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingC
 import type { Desktop } from './desktop.ts';
 import { applyIdentity } from './identity-move.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, launchSource, readRunState, type LaunchNotice } from './launcher.ts';
+import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts'; // upstream 7a9d6a18
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { isHeadlessStart, runHeadless } from './headless.ts';
 
@@ -40,6 +41,9 @@ if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets 
 protocol.registerSchemesAsPrivileged(PRIVILEGED_SCHEMES);
 
 const flags = launchFlags(process.argv);
+const now = Date.now();
+const bootAt = now - os.uptime() * 1000;
+const windowsTask = flags.launcher && process.platform === 'win32' && app.isPackaged;
 let notice: Notification | null = null; // kept until the next one: a collected Notification loses its click handler
 
 /** One quiet system notice of the launcher (no sound; a click opens the window when there is one). */
@@ -62,10 +66,17 @@ function handOff(kind: LaunchNotice | undefined): void {
 }
 
 // B-072: the update install ended every company; F25: its relaunch is the company that pressed Update – any company,
-// told by its own run-state (read before beginLaunch writes the state)
-const updated = companies !== null && readRunState(app.getPath('userData'))?.by === 'update';
-const launch = !headless && picked !== undefined && app.requestSingleInstanceLock() // AF-025: a headless start takes no lock
-  ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), now: Date.now(), bootAt: Date.now() - os.uptime() * 1000, pid: process.pid })
+// told by its own run-state (read before beginLaunch writes the state). On Windows the install helper always passes
+// --updated; a later launcher handoff must not also wake companies that did not opt into login (upstream 7a9d6a18).
+const updated = companies !== null && (process.platform !== 'win32' || process.argv.includes('--updated')) &&
+  readRunState(app.getPath('userData'))?.by === 'update';
+// Upstream 7a9d6a18: a Windows launcher start first recovers opted-in sibling companies whose own task is missing, and
+// starts its own company only when that company opted into login (launcher-companies.ts); an isolated test profile never.
+const allowLauncher = !flags.launcher || (windowsTask
+  ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt, peer: process.argv.includes(LAUNCHER_PEER_FLAG) })
+  : !testData);
+const launch = !headless && allowLauncher && picked !== undefined && app.requestSingleInstanceLock() // AF-025: a headless start takes no lock
+  ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), now, bootAt, pid: process.pid })
   : null;
 
 if (headless) {

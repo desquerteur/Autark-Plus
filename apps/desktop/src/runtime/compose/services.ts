@@ -22,6 +22,9 @@ import { SettingsStore } from '../settings/service.ts';
 import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
+import { createSecurity } from '../security/service.ts';
+import { securityTopics } from '../security/topics.ts';
+import { vaultRefusal } from '../security/policy.ts';
 import { SecretVault } from '../secrets/service.ts';
 import { Blobs } from '../files/store.ts';
 import { needBlob, onArrival } from '../devices/sync/blobs.ts';
@@ -59,6 +62,8 @@ import { AccountServiceImpl } from '../accounts/service.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { ExecutableFinder } from '../accounts/executables.ts';
 import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
+import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
+import { selfId } from '../devices/sync/home.ts';
 import { Priors } from '../models/priors.ts';
 import { useStoredCopy } from '../models/priors-feed.ts'; // 14.11.: the global model rating's last good copy
 import { Catalog } from '../models/catalog.ts';
@@ -76,6 +81,7 @@ import { Registry } from '../tools/registry.ts';
 import { registerBuiltinTools } from '../tools/builtin/index.ts';
 import { TurnExecutor } from '../agents/turn.ts';
 import { DispatcherImpl } from '../agents/dispatcher.ts';
+import { TurnMemoryGate } from '../agents/dispatch-memory.ts'; // upstream 318f76ae: delay fresh turns under RAM pressure
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
 import { createCalendar } from './calendar.ts'; // B-041 My day: calendar, sources, estimates, day service, morning run
@@ -139,6 +145,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // A large database takes longer to copy than main waits for ready: ask for the long boot wait (as for a restore).
   if (upgradePending(databasePath(paths))) await host.extendBoot?.('restore').catch(() => undefined);
   const db = openDatabase({ file: databasePath(paths), dataDir: paths.data, version: options.version, now: () => clock.now(), log });
+  // Check the required OS-protected device key before starting watchers or any service (upstream 9975d698: an unreadable
+  // key of a linked profile stops here as device_key_unavailable – repair screen – instead of half-starting).
+  const identity = await DeviceIdentity.load({ db, host, clock, log }).catch((error: unknown) => {
+    db.close();
+    throw error;
+  });
   const bus = new Bus((error, event) => log.warn('bus listener failed', { event, error: String(error) }));
 
   // The shared record every module sees. Filled below; getters read it lazily.
@@ -151,11 +163,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the one-time move of old rows.
   const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
   s.settings = settings;
+  s.security = createSecurity(services);
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
-  const secrets = new SecretVault({ db, host, clock, log });
+  const secrets = new SecretVault({ db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined) });
   await secrets.init();
   s.secrets = secrets;
   // B-044: the vault's metadata files (secrets/files.ts): missing ones written, disk edits of name/purpose taken over. Stop step 'secret files'.
@@ -239,8 +252,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const engines = createEngineRegistry({
     supervisor, finder, paths, version: options.version, fake: options.fakeEngine,
     apiKey: (account) => accounts.apiKey(account.id),
+    security: () => s.security,
     acp: accounts.acpLaunch, // PR8: an ACP plan runs the launch its detection confirmed (unavailable until then)
     warn: (message, data) => log.warn(message, data),
+    managed: new ManagedPathStore({ db, now: () => clock.now(), device: () => selfId(db) }),
     onLimits: (accountId, limits) => { try { accounts.updateLimits(accountId, limits); } catch (error) { log.warn('limits update failed', { error: String(error) }); } },
   });
   s.engines = engines;
@@ -271,6 +286,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.ledger = new ContextLedgerService({ services }); // the context ledger: captures turns from the run journal, marks by item id (context/ledger)
   s.ledger.start?.();
   startSecurityLog({ bus, settings, kv: new KvRepo(db), now: () => clock.now() }); // Settings › Security's change log (settings/security-log.ts)
+  securityTopics(s);
   s.subconscious = new SubconsciousImpl({ services });
   s.evidence = createEvidenceChecker(); // B-047 D11: deterministic evidence checks of task results (subconscious/verify.ts)
   s.vectors = createVectors(s); // vector.embed / vector.search (runtime/vectors/create.ts)
@@ -293,15 +309,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.apps = apps;
   apps.start();
 
-  // Every PC is home of its own data; linked PCs are peers (the mesh keeps them connected).
-  const identity = await DeviceIdentity.load({ db, host, clock });
+  // Every PC is home of its own data; linked PCs are peers (the mesh keeps them connected). Its identity was loaded first.
   // A ping answers this PC's load: free memory and the turns at work (devices/load.ts; the dispatcher exists by then).
   const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: dialPeer, load: () => deviceLoad(dispatcher.activity().length) });
   s.devices = mesh;
   mesh.register(RELAY_METHOD, (params, from) => receiveNotification(s, notifications, params, from));
   createChatMirror(s); // B-050 K8 (a): the derived chat folders <data>/chats (chat-files/mirror.ts; after the mesh: chat.json names this PC); stop step 'chat mirror'
 
-  const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services) });
+  const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate() });
   s.dispatcher = dispatcher;
   org.setActivitySource(() => dispatcher.activity());
   createSplits(s); // B-057: services.splits on the dispatcher's lanes (compose/splits.ts)

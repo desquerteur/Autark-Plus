@@ -37,6 +37,8 @@ const OWN_UNITS: Readonly<Record<string, readonly [section: string, key: string]
   // Autark-Plus keys in sections upstream Autark PCs know (AF-016, AF-017, AF-021/AF-023, the fallback order): they skip them
   'preferences.whileWorking': ['preferences', 'whileWorking'],
   'preferences.dictationSend': ['preferences', 'dictationSend'],
+  'preferences.keepPcAwake': ['preferences', 'keepPcAwake'], // upstream 0.3.20 sends it as this same unit; older PCs skip it
+  'preferences.declinedLogins': ['preferences', 'declinedLogins'], // upstream 0.3.20 ("Not here" on every PC) sends it as this unit too
   'routing.accountFallback': ['routing', 'accountFallback'],
   'routing.fallbacks': ['routing', 'fallbacks'],
   'feedback.githubRepo': ['feedback', 'githubRepo'], // AF-003: where Report issue files into
@@ -49,7 +51,7 @@ const isUnit = (name: string): boolean => Object.prototype.hasOwnProperty.call(O
 const PREFIX = 'settings/';
 /** The single stamp of older versions (the whole file). */
 const LEGACY = 'settings';
-const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa']);
+const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security']);
 const LAYOUT = ['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth'];
 
 type Plain = Record<string, unknown>;

@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_ENV, AGENT_TOKEN_ENV, PROTOCOL_VERSION } from '../../shared/api/protocol.ts';
+import { AGENT_ENV, AGENT_PROOF_ENV, AGENT_TOKEN_ENV, PROTOCOL_VERSION } from '../../shared/api/protocol.ts';
 import type { Hello } from '../../shared/api/protocol.ts';
 
 /** Electron's app name – package.json `productName` – names the userData folder (unit-tested against package.json). */
@@ -58,12 +58,14 @@ export class Endpoint {
   readonly #token: string;
   /** AF-001: the signed identity of the agent running this wf (AUTARK_AGENT_TOKEN) – the runtime then writes as that agent. */
   readonly #agent?: string;
+  readonly #proof?: string;
 
-  constructor(input: { dataDir: string; port: number; token: string; pid?: number; agent?: string }) {
+  constructor(input: { dataDir: string; port: number; token: string; pid?: number; agent?: string; proof?: string }) {
     this.dataDir = input.dataDir;
     this.port = input.port;
     this.pid = input.pid;
     this.#token = input.token;
+    this.#proof = input.proof;
     // `agent`: an AF-001 identity token (wfa1.…, kept private like the owner token) or a B-085 agent id
     if (input.agent?.startsWith('wfa1.')) this.#agent = input.agent;
     else if (input.agent) this.agent = input.agent;
@@ -81,13 +83,14 @@ export class Endpoint {
   /** The first frame on `/ws` – the only place the tokens are handed out. */
   hello(): Hello {
     const agent = this.#agent ?? this.agent;
-    return { protocol: PROTOCOL_VERSION, token: this.#token, client: 'cli', ...(agent ? { agent } : {}) };
+    return { protocol: PROTOCOL_VERSION, token: this.#token, client: 'cli', ...(agent ? { agent, ...(this.#proof ? { proof: this.#proof } : {}) } : {}) };
   }
 
   /** Replaces the tokens wherever they would appear in output (defence in depth). */
   redact(text: string): string {
     let out = text.includes(this.#token) ? text.split(this.#token).join('[token]') : text;
     if (this.#agent && out.includes(this.#agent)) out = out.split(this.#agent).join('[token]');
+    if (this.#proof) out = out.split(this.#proof).join('[proof]');
     return out;
   }
 
@@ -123,7 +126,7 @@ export function discover(options: { data?: string }, env: DiscoverEnv): Discover
     // Never send the token to whatever may listen on that port now.
     return { ok: false, dataDir, reason: 'stopped', message: `The app that wrote ${file} is no longer running. ${start}` };
   }
-  return { ok: true, endpoint: new Endpoint({ dataDir, port: info.port, token: info.token, pid: info.pid, agent: agentIdentity(env, dataDir, flavor) ?? agentOf(env, dataDir) }) };
+  return { ok: true, endpoint: new Endpoint({ dataDir, port: info.port, token: info.token, pid: info.pid, agent: agentIdentity(env, dataDir, flavor) ?? agentOf(env, dataDir), proof: agentOf(env, dataDir) ? env.env[AGENT_PROOF_ENV] : undefined }) };
 }
 
 /**

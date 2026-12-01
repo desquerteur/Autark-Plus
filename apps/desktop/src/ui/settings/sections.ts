@@ -29,7 +29,7 @@ export const SECTIONS: readonly SectionInfo[] = [
   { id: 'general', title: 'General', icon: 'gear-six', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
     'profile', 'name', 'company', 'photo', 'appearance', 'theme', 'dark', 'light',
     'enter sends', 'send', 'tray', 'close', 'login', 'startup', 'start with windows', 'notifications', 'sound',
-    'behavior', 'keep running', 'keep the screen on', 'screen', 'keep awake', 'sleep',
+    'behavior', 'keep running', 'screen', 'keep awake', 'sleep',
     'companies', 'delete company', 'leave company', 'export company', 'import company', 'recycle bin', // 16.11.2026: CompaniesGroup.tsx
   ] },
   // AF-008: the look and layout (settings.json › appearance), data-tour="appearance" on the page
@@ -61,7 +61,7 @@ export const SECTIONS: readonly SectionInfo[] = [
   ] },
   // Owner 16.11.2026 (upstream): the team's access to this PC and the person's lines to every agent (SecurityPage.tsx).
   { id: 'security', title: 'Security', icon: 'shield', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
-    'security', 'access', 'full access', 'whole pc', 'careful', 'pc access', 'every agent', 'all agents', 'robot', 'captcha',
+    'trust ai', 'secure mode', 'sandbox', 'folders', 'chosen sites', 'security', 'access', 'full access', 'whole pc', 'careful', 'pc access', 'every agent', 'all agents', 'robot', 'captcha',
     'not a robot', 'human.md', 'from you', 'instructions', 'prompt', 'public library', 'share', 'publish',
   ] },
   // AF-005: the page of the connectors (its id stays 'apps' – older links and #/settings/connectors open it)

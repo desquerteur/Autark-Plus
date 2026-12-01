@@ -354,3 +354,42 @@ test('older browser drafts labelled sent are not treated as confirmed deliveries
   repo.save({ ...base, receiptId: crypto.randomUUID(), visibility: 'private' });
   assert.equal(repo.get('fb_1')?.status, 'sent');
 });
+
+// Upstream e9ae38bb (owner 24.11.2026), ported to Plus 27.11.2026: a page sends a report straight to the mailbox under its
+// clientId (the Plus desktop window when its runtime is away); the runtime's letter of the same report carries that id too,
+// so a report that went both ways is one letter.
+test('the runtime\'s letter of a report with a clientId has that id as its document id – a letter the window already dropped (409) is the same report', async () => {
+  const { box, service } = setup();
+  const feedback = service();
+  const fresh = feedback.create({ text: 'By the runtime', clientId: 'fc-lq3k9-aaaaaaaaaaaaaaaaaaaaaaaa', author: 'human' });
+  const sent = await feedback.send(fresh.id);
+  assert.equal(sent.receiptId, 'fc-lq3k9-aaaaaaaaaaaaaaaaaaaaaaaa');
+  assert.deepEqual([...box.docs.keys()], ['fc-lq3k9-aaaaaaaaaaaaaaaaaaaaaaaa']);
+
+  const dropped = Buffer.from('the window\'s sealed letter');
+  box.docs.set('fc-lq3k9-bbbbbbbbbbbbbbbbbbbbbbbb', dropped); // the window got there first
+  const again = feedback.create({ text: 'By both ways', clientId: 'fc-lq3k9-bbbbbbbbbbbbbbbbbbbbbbbb', author: 'human' });
+  const twice = await feedback.send(again.id);
+  assert.equal(twice.status, 'sent', '409 = it arrived');
+  assert.equal(box.docs.size, 2, 'no second letter');
+  assert.deepEqual([...box.docs.get('fc-lq3k9-bbbbbbbbbbbbbbbbbbbbbbbb')!], [...dropped], 'the window\'s letter stays as it is');
+
+  const plain = feedback.create({ text: 'No client id', author: 'human' });
+  assert.match((await feedback.send(plain.id)).receiptId!, /^[0-9a-f-]{36}$/, 'a report without a clientId keeps a random id');
+});
+
+// Upstream 0.3.18 snapshot (a44b3b86, verdict row 243 "cover private screenshots"): upstream's agent feedback.report sends
+// the screen and images straight to the maker, with the agent's blocks painted black (feedback-cover.ts). Plus keeps its
+// stricter design – an agent's report is words only and waits for the person's review (Settings › Feedback › From agents);
+// feedback.issue is words plus an optional redacted log tail. So there is no agent screenshot to cover: this pins that no
+// agent tool can attach one, so the port stays unnecessary as long as it holds.
+test('Plus: no agent feedback tool can attach a screenshot or an image – nothing private leaves in a picture', () => {
+  for (const name of ['feedback.report', 'feedback.issue']) {
+    const tool = feedbackTools.find((entry) => entry.name === name)!;
+    assert.ok(tool, name);
+    const schema = tool.inputSchema as { properties: Record<string, unknown>; additionalProperties?: boolean };
+    assert.equal(schema.additionalProperties, false, `${name}: no extra arguments`);
+    const keys = Object.keys(schema.properties);
+    assert.deepEqual(keys.filter((key) => /image|screen|shot|file|cover|path/i.test(key)), [], `${name}: ${keys.join(', ')}`);
+  }
+});

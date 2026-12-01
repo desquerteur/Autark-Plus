@@ -33,6 +33,7 @@ import { handOver } from './owners.ts';
 import { convertTaskRows } from '../bridge/kontext-1311.ts';
 import { dueText, profileZone } from '../context/time.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
+import { recoverDepends } from './depends.ts';
 
 const HOUR_MS = 3600_000;
 
@@ -108,7 +109,7 @@ export class TaskWatcher implements OwnershipService {
     this.offs = [
       () => clearInterval(hourly),
       bus.on('task.upserted', (task) => { // a look planned here or on another PC; an agent's row without one gets it now
-        if (isFinished(task.status)) return;
+        if (isFinished(task.status)) { this.arm(this.s.clock.now()); return; } // a synced completion may release another wait
         if (task.nextAt !== undefined) this.arm(task.nextAt);
         else if (task.assigneeKind !== 'human' && !isPaused(task)) this.arm(this.s.clock.now());
       }),
@@ -137,6 +138,11 @@ export class TaskWatcher implements OwnershipService {
     const now = this.s.clock.now();
     try {
       convertTaskRows(this.s.db); // rows an older PC sent since
+      for (const { id } of this.s.db.all<{ id: string }>("SELECT id FROM tasks WHERE status = 'waiting' AND waiting_on IS NOT NULL")) {
+        const task = this.t.repo.get(id);
+        if (!task || !this.watchesHere(task)) continue;
+        try { recoverDepends(this.t, task); } catch (error) { this.s.log?.warn('task dependency repair failed', { taskId: id, error: String(error) }); }
+      }
       for (const task of this.t.repo.dueLooks(now)) {
         try { if (this.look(task, now)) woken++; } catch (error) { this.s.log?.warn('task look failed', { taskId: task.id, error: String(error) }); }
       }

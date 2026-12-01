@@ -10,6 +10,14 @@ import { CODEX_LINE_MAX, readJsonLines, isRecord } from '../shared.ts';
 export interface RpcNotification { method: string; params: Record<string, unknown> }
 export type ServerRequestHandler = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
+export const RPC_TIMEOUT = -32000;
+const RPC_NO_METHOD = -32601;
+export function threadGone(error: RpcError): boolean {
+  if (error.rpcCode === RPC_TIMEOUT || error.rpcCode === RPC_NO_METHOD) return false;
+  if (/method not found|unknown (variant|method|request)|unsupported/i.test(error.message)) return false;
+  return /\bthread\b[^\n]{0,80}\b(not found|does not exist|unknown|missing)\b|\b(no such|unknown) thread\b|\bno rollout found\b/i.test(error.message);
+}
+
 export class RpcError extends Error {
   readonly rpcCode: number;
   readonly data: unknown;

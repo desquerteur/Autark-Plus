@@ -19,6 +19,9 @@
 
 import { closeSync, openSync, readSync } from 'node:fs';
 import path from 'node:path';
+import { KvRepo } from '../store/kv.ts';
+const SECURITY_NS = 'settings.security';
+const SECURITY_KEY = 'applied';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
@@ -129,6 +132,7 @@ export class SettingsStore implements SettingsService {
     for (const section of Object.keys(patch)) delete this.rejected[section]; // the change replaces what was not applied
     if (this.doc) this.write(next, true);
     this.cache = next;
+    this.applied(next);
     this.problems = this.problems.filter((problem) => !(problem.section in patch) && problem.section in this.rejected);
     this.setNotice(undefined);
     const result = this.get();
@@ -161,12 +165,13 @@ export class SettingsStore implements SettingsService {
     this.legacy = this.isLegacy(read);
     if (this.legacy) return this.cache ?? settingsFrom(rows, base, this.defaults).settings;
     if (read.kind === 'missing') {
-      const settings = this.cache ?? settingsFrom(rows, base, this.defaults).settings;
+      const settings = this.cache ?? this.withKept(settingsFrom(rows, base, this.defaults).settings);
       this.rejected = {};
       this.problems = [];
       this.unusable = false;
       this.setNotice(undefined);
       this.write(settings, false);
+      this.applied(settings);
       return settings;
     }
     const parsed = read.kind === 'ok' ? parseText(read.text) : { whole: READ_PROBLEM[read.problem] };
@@ -176,10 +181,11 @@ export class SettingsStore implements SettingsService {
       this.rejected = {};
       this.problems = [];
       this.setNotice(parsed.whole);
-      return structuredClone(base);
+      return this.cache ? structuredClone(base) : this.withKept(structuredClone(base));
     }
     const data = moving ? withOldRows(parsed.data, rows) : parsed.data ?? {};
     const { settings, problems, rejected, dropped } = settingsFrom(data, base, this.defaults);
+    this.keepSecurity(settings, rejected, problems);
     this.unusable = parsed.data === undefined;
     this.rejected = rejected;
     this.problems = problems;
@@ -187,7 +193,50 @@ export class SettingsStore implements SettingsService {
     if (dropped.length) this.deps.log?.info('unknown settings left out of settings.json', { keys: dropped });
     // Whole and current: written only when the text differs – never over a file whose sections only fail together.
     if (!problems.some((problem) => problem.section === 'settings')) this.write(settings, false);
+    this.applied(settings);
     return settings;
+  }
+
+  /**
+   * Sicher-Runde 19.11.2026 (FX1 H4: in every mode): an edit of settings.json that changes the `security` section is not applied –
+   * the section in force stays, the file is written back with it and the edit is kept as settings.rejected.json, with a
+   * quiet notice. The person changes it in Settings › Security (update()); a linked PC's copy comes through update() too.
+   */
+  private keepSecurity(settings: Settings, rejected: Plain, problems: FileProblem[]): void {
+    const before = this.cache ? { security: this.cache.security } : this.lastApplied(); // REVIEW-2 9: the first read too
+    if (!before) return;
+    if (sameSettings(before.security, settings.security) && !Object.hasOwn(rejected, 'security')) return;
+    this.doc?.keepRejected('copy');
+    if (before.security === undefined) delete settings.security; else settings.security = structuredClone(before.security);
+    delete rejected.security;
+    problems.push({ section: 'security', detail: 'the security settings change only in Settings › Security; the edit is kept in settings.rejected.json' });
+  }
+
+  /** The security section last applied (kv; undefined: no record – the first start of this version or a new company). */
+  private lastApplied(): { security: Settings['security'] } | undefined {
+    if (!this.deps.db) return undefined;
+    try {
+      const kept = new KvRepo(this.deps.db).get<{ security: Settings['security'] | null }>(SECURITY_NS, SECURITY_KEY);
+      return kept ? { security: kept.security ?? undefined } : undefined;
+    } catch { return undefined; }
+  }
+
+  /** `settings` with the security section last applied, when there is a record (a first read without a usable file). */
+  private withKept(settings: Settings): Settings {
+    const kept = this.lastApplied();
+    if (!kept) return settings;
+    if (kept.security === undefined) delete settings.security; else settings.security = structuredClone(kept.security);
+    return settings;
+  }
+
+  /** Keeps the security section now in force (written only when it changed). */
+  private applied(settings: Settings): void {
+    if (!this.deps.db) return;
+    const kept = this.lastApplied();
+    if (kept && sameSettings(kept.security, settings.security)) return;
+    try { new KvRepo(this.deps.db).set(SECURITY_NS, SECURITY_KEY, { security: settings.security ?? null }, this.deps.clock.now()); } catch (error) {
+      this.deps.log?.warn('security section not kept', { error: String(error) });
+    }
   }
 
   /** Writes `settings` (sections not applied stay as written); `strict` throws when it fails, else it is logged. */

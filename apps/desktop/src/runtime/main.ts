@@ -6,6 +6,8 @@
 // headless CLI (cli.ts) alike. The restore call and the stop steps live in compose/lifecycle.ts.
 // Owns: the start order, what a host power event restarts (afterPower) and when the stop runs. Never: business logic; never polls.
 
+import { runSecureWeb1125 } from './bridge/secure-web-1125.ts';
+import { runSicher1119, runSicher1119Files } from './bridge/sicher-1119.ts';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ClientScope } from '../shared/api/protocol.ts';
@@ -33,7 +35,7 @@ import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { endCallsLeftOpen } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
-import { keepClaudeCodeCurrent } from './engines/claude/cli-update.ts'; // a provider's new Claude model comes with a new Claude Code
+import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex (upstream 0.3.18)
 
 export interface RuntimeOptions {
   host: Host;
@@ -42,6 +44,7 @@ export interface RuntimeOptions {
   staticDir: string; // built UI (app/ui) served to the PWA/phone
   workspaceDir?: string;
   launchToken: string;
+  personToken?: string;
   version: string;
   fakeEngine?: boolean;
   port?: number;
@@ -70,10 +73,11 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // database; a v2 backup's skills go back into the workspace (MM8).
   await restoreAtStart(paths, log, options.host);
 
+  runSicher1119Files(paths.data, paths.resources, log);
   let port = 0;
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, baseUrl: () => `http://127.0.0.1:${port}` });
   const s = core.services;
-  const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, startedAt, port: options.port, peer: options.peer });
+  const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer });
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
   // listeners come first, so what the reconciliation changes (a run's row stopped or removed) travels like any change;
@@ -106,6 +110,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offDirects = keepOwnerDirects(s);
   runB078Repairs(s); // data from before B-078 brought to its rules once (system/b078-repairs.ts)
   runKontext1311(s); // the one-time conversions of the 13.11.2026 context rebuild (deleted in the version after the bridge)
+  runSicher1119(s);
+  runSecureWeb1125(s);
   runCost1117(s); // runs priced before 17.11.2026 get their notional cost from their own tokens, once (deleted with the bridge)
   reviewPromptOverrides(s); // an own prompt file follows the release while untouched; an edited one gets one review
   s.prompts?.invalidate();
@@ -139,8 +145,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
   void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh(); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) }));
 
-  // Claude Code learns new models with new versions: it updates itself shortly after start and every 6 h, then the catalog lists again.
-  const offClaudeUpdate = keepClaudeCodeCurrent({
+  // Claude Code and Codex learn new models with new versions: each updates shortly after start and every 6 h, then the catalog lists again.
+  const offCliUpdate = keepClisCurrent({
     supervisor: core.supervisor, finder: core.finder, log, demo: options.fakeEngine, cwd: paths.temp, accounts: () => s.accounts.list(),
     onUpdated: () => void core.catalog.refresh({ force: true }).catch(() => undefined),
   });
@@ -159,7 +165,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     shutdown: (reason) => (closing ??= (async () => {
       log.info('runtime stopping', { reason });
       powerOff();
-      offClaudeUpdate();
+      offCliUpdate();
       offDirects();
       offStandards();
       offPeerOpened();

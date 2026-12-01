@@ -19,6 +19,11 @@
 // settings give byte-identical text.
 // Never: timestamps, task state, memory or anything else that changes per turn (the live part, prompt-volatile.ts).
 
+import path from 'node:path';
+import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { securityOf } from '../../shared/model/system.ts';
+import { securityTopics } from '../security/topics.ts';
+import { agreementsSection } from '../security/agreements.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
@@ -153,7 +158,16 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
     { name: 'more-tools', text: moreToolsFor(services, input) },
     { name: 'rich-answers', text: blockLine(blockOptions(services, { agent, mode, route })) }, // one line; the quick reference is ui.help "blocks"
     { name: 'mode', text: modeSection(mode) },
+    { name: 'security', text: securitySection(services, values.user_name) },
     { name: 'human', text: humanSection(services, agent, values.user_name) }, // owner 15.11.2026: the person's own lines stand last
   ];
   return sections.filter((section) => section.text.trim());
+}
+
+export function securitySection(services: RuntimeServices, name: string): string {
+  return safe(() => {
+    const topics = securityTopics(services);
+    const text = (mode: SecurityMode, topic: SecurityTopic) => { const own = topics.text(mode, topic); return safe(() => services.secrets.redact(own), own); };
+    return agreementsSection({ security: securityOf(services.settings.get()), name, folder: (mode) => path.join(services.paths.data, SECURITY_DIR, mode), text });
+  }, '');
 }

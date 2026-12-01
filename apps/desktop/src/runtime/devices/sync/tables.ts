@@ -34,6 +34,7 @@ import { onePerPc, sharedHome } from '../../accounts/cli-homes.ts';
 import type { ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { firesHere } from './home.ts';
+import { keepNewerStandard } from '../../org/standard.ts';
 import '../../contracts/people.ts';
 
 /** A row as it travels: column → JSON value. */
@@ -195,7 +196,10 @@ const agents: Table = {
     const status = row.status === 'paused' ? 'paused' : local && local !== 'paused' ? local : 'idle';
     const manager = row.manager_id && !exists(s.db, 'agents', row.manager_id);
     const space = row.space_id && !exists(s.db, 'spaces', row.space_id);
-    upsert(s.db, 'agents', { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}) });
+    // 25.11.2026: a PC on an older release carries its own older standard comment – it never replaces this PC's (standard.ts).
+    const had = existed ? s.db.get<{ instructions: string }>('SELECT instructions FROM agents WHERE id = ?', [sqlValue(row.id)])?.instructions : undefined;
+    const kept = had !== undefined && typeof row.instructions === 'string' ? keepNewerStandard(s, String(row.id), had, row.instructions) : undefined;
+    upsert(s.db, 'agents', { ...row, ...(kept !== undefined ? { instructions: kept } : {}), status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}) });
     return Boolean(manager || space);
   },
   drop: () => {}, // agents are archived, never deleted

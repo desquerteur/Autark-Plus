@@ -6,7 +6,10 @@
 // recents, notifications, quick_settings, enter), open (an app or a link) and say (16.11.2026: the AI's short line in the
 // bubble, or with ask its question with ✓ and ✕ – {answer: yes|no|none}, none after ASK_MS; a ✓ makes the job active;
 // KI-Runde 17.11.2026: the question also vibrates once and, with the screen off or the app not in front, is a
-// notification whose ✓ / ✕ answer it the same way – AskNotice, answerAsk).
+// notification whose ✓ / ✕ answer it the same way – AskNotice, answerAsk) and done (owner 19.11.2026: the PC's run is
+// over or idle – the bubble goes at once instead of lingering). Each step runs within its limit (StepDeadline, UseLink;
+// 27.11.2026), and open waits until its app came to the front (awaitFront) instead of saying "opened" for an app that
+// never showed.
 // Each step shows the bubble (UseBubble, naming the request's agent `by`); the AI's screenshot leaves it out and its own
 // gestures pass through it. Who has the phone is UseState (owner 10.11.2026 16:18, 15.11.2026): the person's touch pauses
 // until 5 s after their last touch, their Pause until Continue, their ✕ ends the job for good. Turning "Use this phone"
@@ -25,6 +28,7 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
 import android.os.Bundle;
 import android.util.Base64;
 import android.util.DisplayMetrics;
@@ -101,7 +105,7 @@ public final class UseService extends AccessibilityService {
         if (!UseConsent.agreed(this)) {
             try { startActivity(new Intent(this, UseDisclosure.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
             catch (RuntimeException error) { EnablePrompt.show(this); }
-        }
+        } else com.teydralab.autark.android.PhoneUseAsk.settle(this); // on and agreed: the standing request ("Let the AI use this phone") goes
         Runnable listener = changed;
         if (listener != null) listener.run();
     }
@@ -115,13 +119,23 @@ public final class UseService extends AccessibilityService {
         return super.onUnbind(intent);
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { /* nothing is read until a request asks */ }
+    /** While phone.open waits for its app (and only then): the package of the last window that came up, not mine. */
+    private volatile boolean watchingFront;
+    private volatile String cameUp;
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        // nothing is read until a request asks: only phone.open's own wait notes which app's window came up
+        if (!watchingFront || event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence pkg = event.getPackageName();
+        if (pkg != null && !getPackageName().contentEquals(pkg)) cameUp = pkg.toString();
+    }
 
     @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
 
     /** One step (off the main thread) of the PC's run `job` (null from an older PC) for the agent `by` (null: unnamed);
      *  the result as phoneUse.reply's `result`. */
     public Object run(String op, Map<String, Object> args, String job, String by) throws UseError {
+        if ("done".equals(op)) { state.finished(job); bubble.finished(job); return Json.map(); } // no step: nothing is touched
         if (!UseConsent.agreed(this)) throw new UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
         UseState.Refusal refused = state.step(job, System.currentTimeMillis());
         if ("say".equals(op)) return say(job, by, Json.str(args, "text"), Boolean.TRUE.equals(args.get("ask")), refused);
@@ -272,6 +286,7 @@ public final class UseService extends AccessibilityService {
         if (refused != null) throw new UseError("conflict", refused);
         String[] lines = text.split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
+            notLate();
             if (!state.acting()) throw interrupted();
             String moved = moved(app, field);
             if (moved != null) {
@@ -346,8 +361,46 @@ public final class UseService extends AccessibilityService {
             throw new UseError("bad_request", "Give an http(s) link or a package name.");
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try { startActivity(intent); } catch (RuntimeException error) { throw new UseError("conflict", "Android did not open it: " + error.getMessage()); }
+        notLate();
+        cameUp = null;
+        watchingFront = pkg != null && !pkg.isEmpty();
+        try {
+            try { startActivity(intent); } catch (RuntimeException error) { throw new UseError("conflict", "Android did not open it: " + error.getMessage()); }
+            if (watchingFront) awaitFront(pkg, null); // by package only here: no name under an icon to show
+        } finally {
+            watchingFront = false;
+        }
         return pkg != null && !pkg.isEmpty() ? pkg : url;
+    }
+
+    /** How long phone.open waits for its app to come to the front (StepDeadline's 15 s hold this and one tree read). */
+    static final long OPEN_WAIT_MS = 6_000;
+
+    /**
+     * 27.11.2026 (upstream 6a5c5cfc, SimplySign: "opened", yet the app never showed): the started app has to come to the
+     * front – a window of its package came up, or the window in front is its own – else the step fails with which app is
+     * there instead.
+     */
+    private void awaitFront(String pkg, String shown) throws UseError {
+        long until = SystemClock.elapsedRealtime() + OPEN_WAIT_MS;
+        for (int tick = 1; SystemClock.elapsedRealtime() < until; tick++) {
+            if (pkg.equals(cameUp)) return;
+            if (tick % 5 == 0) { // every half second: an app already in front brings no new window
+                AccessibilityNodeInfo front = getRootInActiveWindow();
+                if (front != null && pkg.contentEquals(front.getPackageName() == null ? "" : front.getPackageName())) return;
+            }
+            try { Thread.sleep(100); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("timeout", "The step ran out of time on the phone."); }
+        }
+        AccessibilityNodeInfo front = getRootInActiveWindow(); // an app already in front brings no new window: its own window counts
+        String now = front == null ? null : str(front.getPackageName());
+        if (pkg.equals(now) || pkg.equals(cameUp)) return;
+        throw new UseError("conflict", AppNames.notInFront(shown, pkg, now != null && !now.isEmpty() ? now : cameUp, OPEN_WAIT_MS));
+    }
+
+    /** StepDeadline gave up on this step (its worker was interrupted): no tap, text or app start may follow late. */
+    private static void notLate() throws UseError {
+        if (Thread.currentThread().isInterrupted()) throw new UseError("timeout", "The step ran out of time on the phone; nothing more was done.");
     }
 
     // ------------------------------------------------------------------ helpers
@@ -407,6 +460,7 @@ public final class UseService extends AccessibilityService {
     }
 
     private void gesture(Gestures.Stroke stroke) throws UseError {
+        notLate();
         if (!state.acting()) throw interrupted();
         Path path = new Path();
         path.moveTo(stroke.points[0], stroke.points[1]);

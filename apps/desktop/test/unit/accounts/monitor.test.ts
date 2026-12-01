@@ -53,7 +53,7 @@ function harness() {
       flight.max = Math.max(flight.max, ++flight.now);
       try {
         await (holds.get(account.id) ?? tick());
-        const answer = answers.get(account.id) ?? { state: 'ok', plan: 'max', email: 'person@example.test', limits: reading(clock.now(), 40) };
+        const answer = answers.get(account.id) ?? { state: 'ok', plan: 'max', email: `${account.id}@example.test`, limits: reading(clock.now(), 40) }; // upstream 0.3.18: one e-mail per plan – two rows of one e-mail are one login (accounts/twins.ts)
         if (answer instanceof Error) throw answer;
         return answer;
       } finally { flight.now--; }

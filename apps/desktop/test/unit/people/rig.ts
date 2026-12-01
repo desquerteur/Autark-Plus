@@ -5,7 +5,7 @@
 // Owns: fixtures only. Never imported by src/.
 
 import { agent, FakeOrg, FakeTimers } from '../chat/harness.ts';
-import { rpcFixture, s1Table, settle, TestClient, OWNER } from '../rpc/s1-helpers.ts';
+import { rpcFixture, s1Table, settle, TestClient } from '../rpc/s1-helpers.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { register as people } from '../../../src/runtime/rpc/handlers/people.ts';
 import { register as session } from '../../../src/runtime/rpc/handlers/session.ts';
@@ -58,7 +58,7 @@ export function peopleRig(options: { modules?: HandlerModule[] } = {}) {
   service.ensureOwner();
   services.people = service;
   f.bus.on('message.created', (message) => service.recordChatChange(message)); // as compose/people.ts wires it
-  const owner = new TestClient(f.server, OWNER);
+  const owner = new TestClient(f.server, { kind: 'owner', person: true });
 
   /** Creates a person (owner) and lets one device of theirs join; returns the person, scope and client. */
   async function join(name: string, input: { title?: string; scopes?: Person['scopes'] } = {}) {

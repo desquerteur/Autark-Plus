@@ -5,6 +5,7 @@
 // Owns: the running turns (lease, steered lines, live state), their stdin and stdout. Never: starts while the account's
 // histories are purged, hard-kills a CLI (the supervisor's grace kills its tree only after), or keeps the lines a CLI prints after its turn returned.
 
+import { hostRequests, type ClaudeSecure } from './permissions.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import type { EngineEvent, EngineTurnInput } from '../types.ts';
 import type { Supervisor, Lease } from '../../system/supervisor.ts';
@@ -95,7 +96,7 @@ export class ClaudeTurns {
   }
 
   /** One CLI process of a turn: the user message, then its stream until the result or its end; `fresh`: the new session it announces (B-080). */
-  async attempt(command: string, args: string[], env: NodeJS.ProcessEnv, input: EngineTurnInput, content: Array<Record<string, unknown>>, fresh?: { ref: string; generation: number }): Promise<Attempt> {
+  async attempt(command: string, args: string[], env: NodeJS.ProcessEnv, input: EngineTurnInput, content: Array<Record<string, unknown>>, fresh?: { ref: string; generation: number }, secure?: ClaudeSecure): Promise<Attempt> {
     // Wave 2: never while this account's histories are being purged (nothing awaits between here and the spawn).
     for (let purge = this.purging.get(input.account.id); purge; purge = this.purging.get(input.account.id)) await purge.catch(() => undefined);
     // Stopped while the turn was being prepared (a look before it, a purge): no CLI and no model call after the Stop, as on Codex (codex/turn.ts).
@@ -106,6 +107,8 @@ export class ClaudeTurns {
     const parser = new ClaudeStreamParser(emit, this.now);
     const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state };
     this.live.set(input.runId, turn);
+    const stdin = lease.child.stdin;
+    const host = secure && stdin ? hostRequests((line) => !stdin.destroyed && !stdin.writableEnded && stdin.write(line), secure, input.signal) : undefined;
     let broken = false;
     let lines = 0;
     let open = true; // the turn has not returned yet; afterwards the lines of a CLI ending by itself are not part of it
@@ -119,6 +122,7 @@ export class ClaudeTurns {
         lines++;
         lease.touch();
         if (isRecord(message) && message.type === 'control_response') this.answered(input.runId, message); // B-080: set_model
+        if (host?.(message)) return;
         parser.push(message);
         this.ranOn(turn); // FIXES-3 C1
         if (fresh && parser.state.sessionId) { emit({ type: 'session', ref: parser.state.sessionId, generation: fresh.generation }); fresh = undefined; } // B-080: bound at once

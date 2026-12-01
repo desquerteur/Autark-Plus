@@ -19,16 +19,18 @@
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
 import { useState } from 'preact/hooks';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
-import { isPlanProvider } from '../../shared/model/plan-roles.ts';
+import { quotaResetAt } from '../../shared/model/plan-quota.ts';
+import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import { creditsPossible } from '../../shared/model/charge.ts';
 import { askText, confirm } from '../lib/dialog.tsx';
-import { limitSlots, nextCredit, otherWindows, PLAN_SLOTS, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
+import { limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, models, signInFailures } from '../lib/store.ts';
 import { shortModelName } from '../chat/live-text.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
+import { emailMasker } from '../lib/email-mask.ts';
 import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
@@ -99,24 +101,22 @@ export function modelsOf(account: Pick<Account, 'id'>, list: readonly ModelInfo[
 }
 
 /** The hint line: what the account is and why it waits, with its provider's name where the label does not say it. */
-function hintOf(account: Account, repair: string | undefined, count: number): string {
+function hintOf(account: Account, repair: string | undefined, count: number, mask: (email: string) => string): string {
   const cli = account.auth === 'cli';
-  const plan = cli && isPlanProvider(account.provider);
   const providerName = serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.provider;
   const now = Date.now();
-  // a plan whose bars already show the used-up window with its reset time does not say it again
-  const barsSayWhen = plan && account.limits?.windows.some((window) => PLAN_SLOTS.includes(window.name) && window.usedPercent >= 100 && (window.resetsAt ?? 0) > now);
+  const reset = quotaResetAt(account.limits, now); // upstream 24.11.2026: the chip says until when a used-up window holds it
   return [
     account.label.toLocaleLowerCase().includes(providerName.toLocaleLowerCase()) ? undefined : providerName,
-    repair, kindText(account), account.email, account.baseUrl && !cli ? account.baseUrl : undefined,
+    repair, kindText(account), account.email ? mask(account.email) : undefined, account.baseUrl && !cli ? account.baseUrl : undefined,
     account.auth === 'env' && !repair ? `Key from ${account.envVar}` : undefined, account.detected ? 'found on this PC' : undefined,
-    account.state === 'cooling' && account.coolingUntil && !barsSayWhen ? `Available again ${resetClock(account.coolingUntil, now)}` : undefined,
+    account.state === 'cooling' && account.coolingUntil && account.coolingUntil > (reset ?? now) ? `Available again ${resetClock(account.coolingUntil, now)}` : undefined,
     count ? `${count} model${count === 1 ? '' : 's'}` : undefined,
   ].filter(Boolean).join(' · ');
 }
 
 /** `siblings`: the same provider's accounts in priority order (Move up / down). */
-export function AccountRow(props: { account: Account; siblings: readonly Account[] }) {
+export function AccountRow(props: { account: Account; siblings: readonly Account[]; mask?: (email: string) => string }) {
   const { account, siblings } = props;
   const [busy, run] = useBusy();
   const [showModels, setShowModels] = useState(false);
@@ -174,7 +174,9 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   // #24: an official sign-in the agent refused says why (Gemini CLI: Google no longer serves personal accounts)
   const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
   const repair = account.state === 'needs_login' && !signIn ? repairText(account) : refused;
-  const hint = hintOf(account, repair, listed.length);
+  // upstream 24.11.2026: the e-mail address masked ("s…@gmail.com", ui/lib/email-mask.ts), the whole line in the title
+  const hint = hintOf(account, repair, listed.length, props.mask ?? emailMasker(siblings.map((entry) => entry.email)));
+  const fullHint = hintOf(account, repair, listed.length, (email) => email);
   const extra = extraUsageView(account); // a plan login: the switch for the provider's extra usage, or why it has none
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
   const menu = (): MenuSection[] => {
@@ -193,12 +195,14 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     danger.push({ label: 'Remove', danger: true, onSelect: () => void remove() });
     return [{ items: order }, { items: actions }, { items: danger }];
   };
+  const now = Date.now();
+  const stateClass = isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}`} menu={menu}
-      label={<><AccountAvatar provider={account.provider} name={account.label} service={serviceOfAccount(account)?.id} size={20} /><span>{account.label}</span> <span class={`state-chip ${account.state}`}>{stateLabel(account)}</span></>}
+      label={<><AccountAvatar provider={account.provider} name={account.label} service={serviceOfAccount(account)?.id} size={20} /><span>{account.label}</span> <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span></>}
       hint={<>
-        <div class="account-hint" title={hint}>{hint}</div>
+        <div class="account-hint" title={fullHint}>{hint}</div>
         {credits && <div class="account-credits-hint">{CREDITS_HINT}</div>}
         {plan && <LimitBars account={account} />}
         {!plan && <QuotaLines account={account} />}

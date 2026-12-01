@@ -33,6 +33,7 @@ import { SecretSync } from './secrets.ts';
 import { Stamps } from './stamps.ts';
 import { RosterSync, type RosterMesh } from './roster.ts';
 import { placeSchedules } from './tables.ts';
+import { watchPersonFallback } from './person-fallback.ts';
 import { EVERY_LINK, type LinkKind } from '../mesh.ts';
 import { announcePane, TabSync } from './tabs.ts';
 import { CANCEL_METHOD, LIVE_METHOD, LiveSync, bindLiveSync } from './live.ts';
@@ -156,6 +157,7 @@ export function startSync(input: SyncInput): Sync {
   const run = linkUps(s, stamps, { roster, tabs, rows, secrets, logins, files }, (peer) => online.has(peer));
   // Which PC fires a schedule follows the links (tables.ts placeSchedules).
   const place = () => { try { placeSchedules(s); } catch (error) { s.log.warn('schedules not placed', { error: errorText(error) }); } };
+  const offFallback = watchPersonFallback(s, place); // upstream 0.3.20: the person's schedules go on on the next PC while mine is gone
   const off = s.bus.on('device.upserted', (device) => {
     if (device.kind !== 'pc' || device.self) return;
     refresh();
@@ -173,5 +175,5 @@ export function startSync(input: SyncInput): Sync {
   });
   const offRemoved = s.bus.on('device.removed', ({ id }) => live?.linkDown(id));
   refresh();
-  return { stop: () => { off(); offRemoved(); online.clear(); unwatch?.(); detach?.(); detach = undefined; bindLiveSync(s, undefined); } }; // a link-up still running ends at its next step
+  return { stop: () => { off(); offRemoved(); offFallback(); online.clear(); unwatch?.(); detach?.(); detach = undefined; bindLiveSync(s, undefined); } }; // a link-up still running ends at its next step
 }

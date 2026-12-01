@@ -271,13 +271,13 @@ test('B-080: a newer PC\'s key in a known section is left out of the patch; the 
 const SHARED_KEYS: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone', 'notes', 'pcAccess', 'forEveryAgent'], // notes, pcAccess, forEveryAgent: OWN_UNITS
   personality: ['tone', 'address', 'language', 'emoji', 'length', 'instructions'], // Autark-Plus section: no upstream PC knows it
-  preferences: ['theme', 'sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'enterSends', 'whileWorking', 'dictationSend', 'closeToTray', 'openAtLogin', 'autoDownloadUpdates'], // whileWorking, dictationSend: OWN_UNITS
+  preferences: ['theme', 'sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'enterSends', 'whileWorking', 'dictationSend', 'closeToTray', 'openAtLogin', 'autoDownloadUpdates', 'keepPcAwake', 'declinedLogins'], // whileWorking, dictationSend, keepPcAwake, declinedLogins: OWN_UNITS
   appearance: ['chatDock', 'theme', 'themes', 'panels', 'hiddenPanels', 'uiScale', 'uiScalePhone'], // Autark-Plus section: no upstream PC knows it
   notifications: ['enabled', 'sound', 'computerUse', 'quietHours', 'pushFor'], // computerUse: OWN_UNITS
   voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
   routing: ['work', 'decision', 'voice', 'stt', 'tts', 'image', 'video', 'music', 'sound', 'embeddings', 'costMode', 'allowPaidFallback', 'accountFallback', 'fallbacks'], // accountFallback, fallbacks: OWN_UNITS
   providers: [],
-  day: ['workStart', 'workEnd', 'bufferMin', 'autoPlan', 'planAt', 'aiHelps', 'keepAwake', 'agentLane'],
+  day: ['workStart', 'workEnd', 'bufferMin', 'autoPlan', 'planAt', 'aiHelps', 'agentLane'],
   calendar: ['googleClientId', 'googleSecretId'],
   lifecycle: ['retention'],
   feedback: ['includeDiagnostics', 'githubRepo'], // githubRepo: OWN_UNITS
@@ -286,7 +286,28 @@ const SHARED_KEYS: Record<string, string[]> = {
 };
 
 test('B-080: the shared keys of every known settings section are pinned (voice.dictation is gone)', () => {
-  const shared = Object.fromEntries(SECTIONS.filter((section) => !['devices', 'pwa'].includes(section.key)).map((section) => [section.key, section.keys.map((key) => key.key)]));
+  const shared = Object.fromEntries(SECTIONS.filter((section) => !['devices', 'pwa', 'security'].includes(section.key)).map((section) => [section.key, section.keys.map((key) => key.key)]));
   assert.deepEqual(shared, SHARED_KEYS, 'a key added to a known section: an OWN_UNITS entry, or this pin on purpose');
   assert.equal(SHARED_KEYS.voice.includes('dictation'), false);
+});
+
+test('security policy stays local across link-up, edits and unsolicited peer settings', () => {
+  const secure = { mode: 'secure', commands: 'ask' };
+  const trusted = { mode: 'trust', commands: 'allow' };
+  const [a, b] = makePcs({ security: secure }, { security: trusted });
+  const offs = [a.sync.attach(), b.sync.attach()];
+  try {
+    linkUp(a, b);
+    assert.deepEqual(a.store.current.security, secure);
+    assert.deepEqual(b.store.current.security, trusted);
+    assert.equal(Object.hasOwn(a.sync.current().sections, 'security'), false);
+    assert.deepEqual(settingsPatch(a.store.current, { security: trusted }), {});
+    edit(b, { security: { mode: 'secure' } });
+    assert.deepEqual(a.store.current.security, secure);
+    assert.equal(b.stamps.get('settings/security'), undefined);
+    a.sync.receive({ sections: { security: { at: 9_000_000, h: hashOf(trusted), value: trusted } } }, b.id, false);
+    assert.deepEqual(a.store.current.security, secure);
+  } finally {
+    for (const off of offs) off();
+  }
 });

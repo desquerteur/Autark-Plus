@@ -333,3 +333,24 @@ test('the mic says the speech model downloads while nothing else can hear; a cho
   settings.value = { voice: { vocabulary: [], realtime: 'off', localStt: 'fastconformer-de-int8' }, routing: { functions: {} } } as unknown as Settings;
   assert.equal(dictationNote(), undefined, 'a chosen model hears');
 });
+
+for (const compact of [false, true]) test('silence reaches no recognizer even when compact encoding is enabled: ' + compact, async () => {
+  const page: CompactPage = { heard: compact, writes: [], encodes: 0, canEncode: true };
+  const t = setup({ page, text: 'An account name nobody said' });
+  await t.dictation.start();
+  t.say(2000, 0);
+  assert.deepEqual(await t.dictation.finish(), { text: '' });
+  assert.equal(t.log.some((line) => line.startsWith('transcribe')), false);
+  assert.deepEqual(page.writes, [], 'silence does not change the last real recognizer');
+  assert.equal(t.dictation.active, false);
+});
+
+test('keeping a silent recording still preserves its audio attachment', async () => {
+  const t = setup();
+  await t.dictation.start();
+  t.say(2000, 0);
+  const kept = await t.dictation.keep();
+  assert.equal(t.uploads.length, 1);
+  assert.ok(kept);
+  assert.equal(t.log.some((line) => line.startsWith('transcribe')), false);
+});

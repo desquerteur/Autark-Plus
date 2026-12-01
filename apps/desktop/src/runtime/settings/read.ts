@@ -72,6 +72,21 @@ export function sectionProblem(section: string, value: unknown, base: Settings, 
   }
 }
 
+/**
+ * Upstream 004ae9e4: the old day.keepAwake switch folds into preferences.keepPcAwake before the defaults apply. An
+ * explicit true of either wins; a lone saved choice is kept. The legacy key leaves the file with the next write.
+ */
+function migrateWakePreference(file: Plain): Plain {
+  const day = file.day;
+  if (!isPlain(day) || typeof day.keepAwake !== 'boolean') return file;
+  const { keepAwake, ...rest } = day;
+  const prefs = file.preferences;
+  if (prefs != null && !isPlain(prefs)) return { ...file, day: rest }; // leave the invalid section to normal validation
+  const pcWake = prefs?.keepPcAwake;
+  if (pcWake != null && typeof pcWake !== 'boolean') return { ...file, day: rest };
+  return { ...file, day: rest, preferences: { ...prefs, keepPcAwake: keepAwake || pcWake === true } };
+}
+
 export interface ReadSettings {
   settings: Settings;
   problems: FileProblem[];
@@ -88,7 +103,7 @@ export interface ReadSettings {
  * version no longer has never costs the whole section. "$schema" (the file's pointer to its JSON Schema) is no section.
  */
 export function settingsFrom(file: Plain, base: Settings, defaults: Settings): ReadSettings {
-  const data = migrateModelSettings(file); // older model keys become the uses (routing/uses-settings.ts)
+  const data = migrateWakePreference(migrateModelSettings(file)); // older model keys become the uses (routing/uses-settings.ts); the old wake switch folds in
   const problems: FileProblem[] = [];
   const rejected: Plain = {};
   const dropped: string[] = [];

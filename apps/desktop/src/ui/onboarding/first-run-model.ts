@@ -3,11 +3,13 @@
 // 'day' alike), the step order – AF-002: Profile (language, name, company), AI (a model that answers, or skipped on
 // purpose), Connectors (optional) and Your first agent (the Manager, or a first hire) –, each step's one sentence on what
 // it is for, whether any model can answer (the AI step's Continue, Home's "No AI" notice), the profile write (language,
-// name, company and – upstream B-085 – the PC access), the public-library tick and when "Connect to my other device"
+// name, company and – upstream B-085 – the security mode), the public-library tick and when "Connect to my other device"
 // (ConnectCard.tsx) ends the layer. Upstream's choice card (its step 'tour') is our Profile step's "Connect to my
 // other device" button; a stored 'tour' reads as 'profile' (settings/validate.ts).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
+import type { SecurityMode } from '../../shared/model/security-settings.ts';
+export type { SecurityMode };
 import type { Account, AccountState, ModelInfo } from '../../shared/model/providers.ts';
 import type { RemoteOutgoing } from '../../shared/model/remote.ts';
 import type { OnboardingStep, Settings } from '../../shared/model/system.ts';
@@ -20,8 +22,6 @@ export const FIRST_STEP: Card = CARDS[0];
 /** The layer's title: the computer's header row and the phone's top row. */
 export const FIRST_RUN_TITLE = 'Set up';
 
-/** B-085: the profile step's PC access choice (settings.profile.pcAccess; absent = whole). */
-export type PcAccess = NonNullable<Settings['profile']['pcAccess']>;
 
 /** Each step's heading and its one sentence: what it is for. */
 export const STEP_INFO: Readonly<Record<Card, { title: string; purpose: string }>> = {
@@ -78,14 +78,13 @@ export function linkedAsCeo(out: Pick<RemoteOutgoing, 'status' | 'role'> | undef
   return out?.status === 'accepted' && out.role === 'ceo';
 }
 
-/** The profile step's write: trimmed name and company, the language and (B-085) the PC access, only what changed. */
-export function profilePatch(current: Pick<Settings['profile'], 'name' | 'company' | 'pcAccess'> & { language?: string } | undefined, name: string, company: string, language?: string, access?: PcAccess): Partial<Settings['profile']> | undefined {
+/** The profile step's write: trimmed name and company, the language and (B-085) the security mode, only what changed. */
+export function profilePatch(current: Pick<Settings['profile'], 'name' | 'company'> & { language?: string } | undefined, name: string, company: string, language?: string): Partial<Settings['profile']> | undefined {
   const next = { name: name.trim().slice(0, 120), company: company.trim().slice(0, 200) };
   const patch: Partial<Settings['profile']> = {};
   if (next.name !== (current?.name ?? '')) patch.name = next.name;
   if (next.company !== (current?.company ?? '')) patch.company = next.company;
   if (language && LANGUAGE_CODE.test(language) && language !== current?.language) patch.language = language;
-  if (access && access !== (current?.pcAccess ?? 'whole')) patch.pcAccess = access;
   return Object.keys(patch).length ? patch : undefined;
 }
 

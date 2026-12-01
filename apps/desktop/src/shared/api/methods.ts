@@ -9,6 +9,7 @@
 // Handlers live in src/runtime/rpc/handlers/*, the typed client in src/ui/lib/rpc.ts.
 // Naming: `<domain>.<verb>`, params are one object, results are plain data. Never: behaviour.
 
+import './methods-security-mode.ts';
 import type { Agent, AgentTemplate, OrgNode, Space } from '../model/org.ts';
 import type { Attachment, Conversation, ConversationSettings, ConversationSummary, Member, Message, SendMessageInput } from '../model/chat.ts';
 import type { CreateTaskInput, Schedule, ScheduleSpec, Task, TaskFilter, TaskStatus, TaskView } from '../model/tasks.ts';

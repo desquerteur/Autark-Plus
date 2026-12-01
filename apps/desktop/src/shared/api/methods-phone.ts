@@ -35,9 +35,11 @@ export function remoteIdOfPairText(text: string): string | undefined {
  * What an agent asks the phone to do (the PhoneDriver's steps; coordinates in screen pixels). 'say' (app 0.3.15+):
  * args `{text (≤ PHONE_SAY_MAX), ask?: true}` – the line stays in the bubble until the next say or the job's end and
  * answers `{ok: true}`; with ask the bubble adds ✓ and ✕ and answers `{answer: PhoneSayAnswer}`. An older app answers
- * bad_request "Unknown step say.".
+ * bad_request "Unknown step say.". 'done' (owner 19.11.2026, args `{}`): the PC's run `job` is over (or idle for
+ * PHONE_IDLE_MS, runtime/phone/app-driver.ts), the bubble goes at once; an older app answers bad_request, which nobody
+ * waits for.
  */
-export type PhoneUseOp = 'ui_tree' | 'screenshot' | 'tap' | 'swipe' | 'type' | 'key' | 'open' | 'say';
+export type PhoneUseOp = 'ui_tree' | 'screenshot' | 'tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

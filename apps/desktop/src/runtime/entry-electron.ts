@@ -60,7 +60,7 @@ function portConnection(port: PortMainLike): RpcConnection {
 /** Main's own port is marked `main` (secrets.fillLogin answers it alone); the window's is owner scope marked `window` (16.11.2026: the Security log names the person only there). */
 function serve(port: PortMainLike, client: 'desktop' | 'main'): void {
   if (!runtime && !repair) { pendingPorts.push({ port, client }); return; }
-  if (runtime) runtime.attach(portConnection(port), client === 'main' ? { kind: 'owner', main: true } : { kind: 'owner', window: true });
+  if (runtime) runtime.attach(portConnection(port), client === 'main' ? { kind: 'owner', main: true, person: true } : { kind: 'owner', window: true, person: true });
   else repair!.attach(portConnection(port));
   port.start();
 }

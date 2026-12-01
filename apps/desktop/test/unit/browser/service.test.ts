@@ -174,7 +174,7 @@ test('password field values never show in a snapshot', async () => {
   page.snapshot = '- textbox "Password" [ref=e5]: correct horse\n- text: correct horse is a famous example';
   const text = (await browser.snapshot('ag_1')).snapshot;
   assert.match(text, /textbox "Password" \[ref=e5\]: •••• \(password field\)/);
-  assert.match(text, /- text: correct horse is a famous example/, 'only field lines are masked');
+  assert.match(text, /- text: •••• \(password field\) is a famous example/, 'long hidden values are masked on text lines too');
   await browser.close();
 });
 

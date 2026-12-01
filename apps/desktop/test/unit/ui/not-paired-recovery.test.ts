@@ -2,6 +2,7 @@
 // the recovery row was iPhone-only (inHostedApp). Both phone apps now get it; "Not paired" names it "Pair again".
 // Feedback 16.11.2026 F15: Pair again in the Android app pairs over the company ('add') instead of forgetting it first;
 // a refusal (4401) goes to the app ('refused') so it tries the company's next PC; the offline sub line says it keeps trying.
+// Plus #44 (upstream D5): 4404 – a PC that does not know the phone yet – goes to the app as 'refused' too.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ test('the not-paired views offer a way back in both phone apps, not only the iPh
 test('the Android app offers Choose PC (native picker) before Pair again in both not-paired views', () => {
   assert.match(app, /import \{ [^}]*\bshowPcs\b[^}]* \} from '\.\/pwa\/phone-companies\.ts';/);
   assert.match(app, /isAndroidApp\(\) && <button type="button" class="button secondary" onClick=\{\(\) => showPcs\(\)\}>Choose PC<\/button>/);
-  assert.match(app, /props\.repair && isAndroidApp\(\) && <button type="button" class="button secondary" onClick=\{\(\) => showPcs\(\)\}>Choose PC<\/button>/);
+  assert.match(app, /\(props\.repair \|\| props\.choose\) && isAndroidApp\(\) && <button type="button" class="button secondary" onClick=\{\(\) => showPcs\(\)\}>Choose PC<\/button>/); // Plus #44: 4404 (choose) too
   assert.match(app, /isAndroidApp\(\) \? 'Choose another PC, or tap' : 'Tap'/);
 });
 
@@ -65,10 +66,10 @@ test('Pair again: the Android app gets "add" (its pairing over this company); th
   }
 });
 
-test('a refused socket (opened, then closed with 4401) tells the Android app "refused" once per refusal; other closes do not', () => {
+test('a refused socket (opened, then closed with 4401 or 4404) tells the Android app "refused" once per refusal; other closes do not', () => {
   resetNativePort();
   const status = signal<'connecting' | 'open' | 'closed'>('connecting');
-  const refused = signal<4401 | 4403 | null>(null);
+  const refused = signal<4401 | 4403 | 4404 | null>(null);
   const stop = reportRefusals({ status, refused }, true);
   try {
     status.value = 'closed'; // a PC out of reach: never opened
@@ -85,10 +86,14 @@ test('a refused socket (opened, then closed with 4401) tells the Android app "re
     status.value = 'open';
     status.value = 'closed'; // the next PC refused as well
     assert.equal(port.sent.length, 2);
+    refused.value = 4404; // a PC the company's roster has not reached yet: on to the next PC too (Plus #44)
+    status.value = 'open';
+    status.value = 'closed';
+    assert.equal(port.sent.length, 3);
     refused.value = 4403;
     status.value = 'open';
     status.value = 'closed'; // removed: that ends at once, no next PC
-    assert.equal(port.sent.length, 2);
+    assert.equal(port.sent.length, 3);
   } finally { stop(); resetNativePort(); }
   assert.equal(typeof reportRefusals({ status, refused }, false), 'function', 'outside the Android app nothing is wired');
 });
@@ -96,7 +101,7 @@ test('a refused socket (opened, then closed with 4401) tells the Android app "re
 test('a refusal before the app handed over its port is told once the port arrives', () => {
   resetNativePort();
   const status = signal<'connecting' | 'open' | 'closed'>('open');
-  const refused = signal<4401 | 4403 | null>(null);
+  const refused = signal<4401 | 4403 | 4404 | null>(null);
   const stop = reportRefusals({ status, refused }, true);
   try {
     refused.value = 4401;
@@ -111,8 +116,20 @@ test('a refusal before the app handed over its port is told once the port arrive
 });
 
 test('the offline sub line says the phone keeps trying (naming the PC when the app does); Not paired keeps its words', () => {
-  assert.match(app, /sub=\{<span class="offline-badge" role="status">\{offlineLine\(props\.accessOff, snapshot\.at\)\}<\/span>\}/);
+  assert.match(app, /sub=\{<span class="offline-badge" role="status">\{offlineLine\(props\.accessOff, snapshot\.at, props\.unknown\)\}<\/span>\}/);
   assert.match(app, /if \(accessOff\) return `Not paired · \$\{relative\(at\)\}`;/);
   assert.match(app, /return `Offline · trying \$\{pc \? `\$\{pc\} ` : ''\}again · \$\{relative\(at\)\}`;/);
   assert.match(app, /useEffect\(\(\) => reportRefusals\(rpc\), \[\]\);/);
+});
+
+// Plus #44 (upstream Sicher-Runde 19.11.2026 D5): a PC that does not know this phone's token at all closes 4404. The page
+// says exactly that – never "no longer paired", never the pairing screen (no Pair again); the Android app may choose a PC.
+test('4404 is its own truthful state: "doesn\'t know this phone yet", Choose PC only, no Pair again', () => {
+  assert.match(app, /if \(refused === 4404\) return <BootNote text=\{`\$\{unknownText\(\)\}\.`\} detail=\{unknownDetail\(\)\} choose \/>;/);
+  assert.match(app, /const unknownText = \(\): string => `\$\{trying\(\) \?\? 'This PC'\} doesn't know this phone yet`;/);
+  assert.match(app, /\(props\.repair \|\| props\.choose\) && isAndroidApp\(\) && <button type="button" class="button secondary" onClick=\{\(\) => showPcs\(\)\}>Choose PC<\/button>/);
+  assert.match(app, /props\.repair && isPhoneApp\(\) && <button type="button" class="button" onClick=\{pairAgain\}>Pair again<\/button>/, 'Pair again stays tied to 4401 (repair), not to 4404 (choose)');
+  assert.match(app, /accessOff=\{refused === 4401\} unknown=\{refused === 4404\} \/>/, 'with a saved list the read-only view says it too, not "Not paired"');
+  assert.match(app, /if \(unknown\) return `\$\{unknownText\(\)\} · \$\{relative\(at\)\}`;/);
+  assert.match(app, /\{props\.unknown && <p class="offline-note">\{unknownDetail\(\)\}<\/p>\}/);
 });

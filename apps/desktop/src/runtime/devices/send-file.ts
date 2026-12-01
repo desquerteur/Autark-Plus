@@ -3,6 +3,9 @@
 // `device: "Tower", to: "<this PC's name>"` a file comes from Tower to here ("this" there would mean Tower itself).
 // Owns: this tool and the receiving peer method 'files.put'. Never: overwrites a file, or keeps a partial one after a stop.
 
+import { gateOtherPcs } from './other-pcs.ts';
+import { fingerprintOf } from '../security/policy.ts';
+import { WAIT_MS } from '../security/approvals.ts';
 import { randomUUID } from 'node:crypto';
 import { open, rename, rm, stat, appendFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -30,8 +33,8 @@ async function freeName(dir: string, name: string): Promise<string> {
 }
 
 /** The peer method: one piece of a file from a linked PC; the last one puts the file in place. */
-export async function receivePiece(services: RuntimeServices, params: unknown, fromDeviceId: string): Promise<{ ok: true; path?: string }> {
-  const p = (params ?? {}) as { id?: unknown; name?: unknown; offset?: unknown; dataBase64?: unknown; last?: unknown; abort?: unknown };
+export async function receivePiece(services: RuntimeServices, params: unknown, fromDeviceId: string, signal?: AbortSignal): Promise<{ ok: true; path?: string }> {
+  const p = (params ?? {}) as { id?: unknown; name?: unknown; offset?: unknown; dataBase64?: unknown; last?: unknown; abort?: unknown; agentId?: string; agentName?: string };
   if (typeof p.id !== 'string' || !ID.test(p.id)) throw new WorkforceError('bad_request', 'A file piece needs its transfer id.');
   let from = 'linked PC';
   try { from = services.devices.list().find((device) => device.id === fromDeviceId)?.name ?? from; } catch { /* unnamed */ }
@@ -39,6 +42,18 @@ export async function receivePiece(services: RuntimeServices, params: unknown, f
   const part = path.join(dir, `.${p.id}.part`);
   if (p.abort === true) { await rm(part, { force: true }); return { ok: true }; }
   if (typeof p.name !== 'string' || typeof p.dataBase64 !== 'string' || typeof p.offset !== 'number') throw new WorkforceError('bad_request', 'A file piece needs name, offset and dataBase64.');
+  // Gate before creating or appending any data; abort remains available for cleanup.
+  await gateOtherPcs(services, { agentId: p.agentId, agentName: p.agentName, summary: 'Receive a file', fingerprint: fingerprintOf('files.put', { id: p.id, from: fromDeviceId }), signal }, from);
+  if (services.security) {
+    const fingerprint = fingerprintOf('files.put.write', { id: p.id, from: fromDeviceId });
+    const req = { agentId: p.agentId ?? '', capability: 'write' as const, path: part, fingerprint };
+    if (p.agentId) {
+      const result = await services.security.gate({ ...req, summary: 'Receive a file in the workspace inbox', signal });
+      if (!result.ok) throw new WorkforceError('forbidden', result.text);
+    } else if (services.security.check(req) !== 'open') {
+      throw new WorkforceError('forbidden', 'Writing this inbox path is closed and the sending PC names no agent.');
+    }
+  }
   await mkdir(dir, { recursive: true });
   const have = (await stat(part).catch(() => undefined))?.size ?? 0;
   if (have !== p.offset) throw new WorkforceError('conflict', `This file piece does not follow the last one (${have} bytes so far).`);
@@ -72,7 +87,7 @@ export const sendFile = defineTool<{ to: string; path: string }>({
         ctx.signal.throwIfAborted();
         const { bytesRead } = await handle.read(buffer, 0, PIECE_BYTES, offset);
         const last = offset + bytesRead >= info.size;
-        const answer = await ctx.services.devices.call(target.id, 'files.put', { id, name, offset, dataBase64: buffer.subarray(0, bytesRead).toString('base64'), last }, ctx.signal) as { path?: string };
+        const answer = await ctx.services.devices.call(target.id, 'files.put', { id, name, offset, agentId: ctx.agent.id, agentName: ctx.agent.name, dataBase64: buffer.subarray(0, bytesRead).toString('base64'), last }, ctx.signal, WAIT_MS + 30_000) as { path?: string };
         offset += bytesRead;
         if (last) return json({ ok: true, sentTo: target.name, path: answer.path, bytes: offset });
         if (!bytesRead) throw new WorkforceError('conflict', 'The file got shorter while it was being sent.');

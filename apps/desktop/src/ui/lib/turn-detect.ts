@@ -25,6 +25,8 @@ const MAX_TURN_MS = 120_000;
 const TURN_SAMPLES = 8 * 16_000; // Smart Turn hears the last 8 s
 const MAX_BACKLOG = 30; // frames waiting for the VAD model (~1 s): slower than real time -> the fallback takes over
 const FLOOR_RATIO = 3;
+/** A steady harmonic hum initially mistaken for speech gradually becomes room noise. */
+const FLOOR_RISE = 1.005;
 const FLAT_MAX = 0.45;
 
 /** The small models as the detector asks them; either may be missing. */
@@ -199,6 +201,7 @@ class Turns implements TurnDetector {
     const level = rms(frame);
     const speech = level > Math.max(this.threshold, this.floor * FLOOR_RATIO) && flatness(frame) < FLAT_MAX;
     if (!speech) this.floor = level < this.floor ? level : this.floor + (level - this.floor) * 0.02;
+    else this.floor = Math.min(level, this.floor * FLOOR_RISE);
     return speech;
   }
 }

@@ -35,6 +35,7 @@ test('migration 87 drops the dead tables and kv rows, keeps the rest', () => {
     'media_vectors', 'calls', 'call_usage', 'customizations', 'remote_audit']) assert.ok(!left.has(gone), gone);
   for (const kept of ['settings', 'media', 'kv', 'team_patterns']) assert.ok(left.has(kept), kept);
   assert.deepEqual(kvKeys(db), ['catalog/acc_1', 'modes/other']);
-  assert.equal(db.all("SELECT name FROM sqlite_master WHERE type = 'trigger'").length, 0, 'no trigger points at a dropped table');
+  const triggers = db.all<{ tbl_name: string }>("SELECT tbl_name FROM sqlite_master WHERE type = 'trigger'");
+  assert.ok(triggers.every((trigger) => left.has(trigger.tbl_name)), 'no trigger points at a dropped table; later migrations may add triggers to live tables');
   assert.equal(db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'profile'")?.value, '{"name":"Ada"}');
 });

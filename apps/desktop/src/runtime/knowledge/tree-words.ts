@@ -3,7 +3,7 @@
 // Owns: the index and the notes cache. Never: writes the tree or decides who may read a note (acl.ts).
 
 import type { KnowledgeHit, KnowledgeItem, KnowledgeQuery } from '../../shared/model/knowledge.ts';
-import { inFolders, passes } from './acl.ts';
+import { inFolders, passes, visibleToReader } from './acl.ts';
 import { MemoryTree, itemOfEntry, memoryId } from './memory-tree.ts';
 import { SCAN_MAX } from './memory-scan.ts';
 import { wordHits } from './search.ts';
@@ -21,7 +21,8 @@ export class TreeWords {
 
   /** The word hits of `text` among the notes in the query's `folders` that pass its filters (the index holds the whole tree, one corpus). */
   async hits(query: KnowledgeQuery, text: string, folders: readonly string[], limit: number, now: number, zone: string | undefined): Promise<KnowledgeHit[]> {
-    const corpus = await this.read();
+    // Exclude private text even from corpus statistics and query expansion, not only returned rows.
+    const corpus = (await this.read()).filter((item) => visibleToReader(item, query.readerAgentId));
     const items = corpus.filter((item) => inFolders(item.id, folders) && passes(item, query, now));
     return wordHits(this.index, corpus, items, text, limit, now, zone);
   }

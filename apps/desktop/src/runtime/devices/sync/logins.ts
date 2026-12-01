@@ -19,6 +19,7 @@
 // each company's LoginSync reads and writes the same file (whole, the newer login wins, so two writers are harmless),
 // and a refresh token is held elsewhere when any other home on this PC holds it – this company's plans' homes and every
 // home in the PC's logins folder. A sign-out mark is the home's (every company's LoginSync keeps out a linked PC's login).
+// Upstream 24.11.2026 (ORENDA find): a PC that answers 'forbidden' gets no more logins until something relevant changes (login-refusals.ts).
 // Owns: reading, sending and writing these files. Never: logs, journals or returns their content, shows them to
 // an agent, a tool or the UI, or sends them to a PC that is no 'ceo' link.
 
@@ -34,6 +35,7 @@ import { homeKey, loginDir, loginFiles, onePerPc, ownHomes, sharedLogins, signed
 import { MAX_LOGIN_FILE, identity, loginTime, parseLogin, refreshToken, signedIn, type Json } from '../../accounts/login-file.ts';
 import { DevicesRepo } from '../repo.ts';
 import { replaceWith } from './file-io.ts';
+import { LoginRefusals } from './login-refusals.ts';
 import { linkOf, links } from './home.ts';
 
 interface LoginFile { name: string; data: string }
@@ -95,10 +97,13 @@ export class LoginSync {
   private applying: Promise<unknown> = Promise.resolve();
   /** Token keys a linked PC sent for two plans at once: that login is no plan's, also when it comes alone later. */
   private readonly twins = new Set<string>();
+  /** The PCs that answered 'forbidden' (post: nothing goes there until something relevant changes). */
+  private readonly refusals: LoginRefusals;
 
   constructor(s: RuntimeServices, deps: LoginDeps = {}) {
     this.s = s;
     this.deps = deps;
+    this.refusals = new LoginRefusals(s);
   }
 
   private get platform(): NodeJS.Platform { return this.deps.platform ?? process.platform; }
@@ -124,6 +129,7 @@ export class LoginSync {
     const offs = [
       this.s.bus.on('account.upserted', (account) => { this.watchHomes(); this.soon(account.id); }),
       this.s.bus.on('account.removed', ({ id }) => { signedOut.clear(this.s.db, { id }); this.watchHomes(); }), // a home's mark stays: it is the login's
+      this.s.bus.on('device.removed', ({ id }) => this.refusals.forget(id)),
     ];
     this.watchHomes();
     return () => {
@@ -200,20 +206,26 @@ export class LoginSync {
     return read;
   }
 
-  private async post(peer: string, logins: Login[]): Promise<boolean> {
+  /** Sends `peer` the logins it does not refuse; false when the call failed (they go at the next link-up). */
+  private async post(peer: string, all: Login[]): Promise<boolean> {
+    const refused = this.refusals.held(peer); // ORENDA 24.11.2026: a PC that refuses logins gets none until something relevant changes (login-refusals.ts)
+    const logins = refused ? all.filter((login) => !refused.has(login.account)) : all;
     if (!logins.length) return true;
     try {
       await this.s.devices.call(peer, 'sync.login', { logins });
+      this.refusals.accepted(peer);
       return true;
     } catch (error) {
+      if (code(error) === 'forbidden') { this.refusals.refuse(peer, logins.map((login) => login.account)); return true; } // not a miss a later round could make good
       this.s.log.info('logins not sent', { peer, count: logins.length, error: code(error) });
       return false;
     }
   }
 
-  /** What the link-up owes a CEO PC: every plan's login (the other PC keeps what is newer there). */
-  async catchUp(peer: string): Promise<boolean> {
+  /** What a catch-up owes a CEO PC: every plan's login (the other PC keeps what is newer there); a link-up (`again` false) reopens a refusal for one try. */
+  async catchUp(peer: string, again = false): Promise<boolean> {
     if (linkOf(new DevicesRepo(this.s.db).get(peer))?.kind !== 'ceo') return true;
+    if (!again) this.refusals.reopen(peer); // a new connection: one try
     const logins: Login[] = [];
     for (const account of this.plans()) {
       const read = await this.local(account);

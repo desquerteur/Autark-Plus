@@ -23,6 +23,12 @@
 // F-52: in a chat with people an agent's ask goes to the human who wrote last (people/ask-target.ts).
 // Owns: those flows. Never: puts agent work on the list.
 
+import { approvalAnswer, approvalIdOf } from './approval-todo.ts';
+import { answerAs } from '../security/rpc-guard.ts';
+import { relayAnswer } from '../security/answer-relay.ts';
+import { currentCaller } from '../rpc/caller.ts';
+import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
+import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { APP_TODO_TITLE, appTodoWidget, appWidgetOf } from '../../shared/blocks/app-todo.ts';
@@ -127,6 +133,8 @@ export class HumanTodos {
     if (input.taskId && !task) throw new WorkforceError('not_found', 'To-do not found.', { details: { taskId: input.taskId } });
     if (!task && !input.messageId) throw new WorkforceError('bad_request', 'An answer needs a taskId or a messageId.');
     if (task?.status === 'done' && task.result?.answer !== undefined) return this.t.views([task])[0]; // double answer
+    const approval = task ? approvalIdOf(s.db, task.id) : undefined;
+    if (task && approval) return this.answerApproval(task, approval, approvalAnswer(input.answer, declineFrom(input, task) !== undefined));
     // A snooze answer (older widgets) snoozes the to-do instead of finishing it.
     const snooze = task?.widget?.type === 'timer' ? snoozeUntil(input.answer, s.clock.now()) : undefined;
     if (task && snooze !== undefined) return this.snooze(task.id, snooze);
@@ -188,6 +196,22 @@ export class HumanTodos {
    * Snoozes a to-do (by id, or the to-do of a chat block) until `until`: it waits ('Snoozed', its
    * end on waitingOn.until) and rings again then – no receipt, nobody woken.
    */
+  private answerApproval(task: Task, requestId: string, answer: ApprovalAnswer | undefined): TaskView {
+    if (!answer) throw new WorkforceError('bad_request', 'Answer with one of the request\'s options.');
+    const security = (this.t.s as Partial<Pick<RuntimeServices, 'security'>>).security;
+    if (!security) throw new WorkforceError('unavailable', 'Security requests are not available.');
+    const given = answerAs(currentCaller()?.scope, answer); // FX1 H1: a to-do-only phone's 'Always …' counts as 'once'
+    try { security.answer(requestId, given); } catch (error) {
+      if (!(error instanceof WorkforceError) || error.code !== 'not_found') throw error;
+      const drop = () => { const now = this.t.repo.get(task.id); if (now && !isFinished(now.status)) this.t.finish(task.id, { status: 'dropped', summary: 'No longer waiting', quiet: true, answer: { choice: given } }, HUMAN_ID); };
+      // Umzug 21.11.2026 (H2): the request is held on the PC that asked – the answer goes there (security/answer-relay.ts)
+      const relayed = isFinished(task.status) ? 'none' : relayAnswer(this.t.s as RuntimeServices, requestId, given, drop);
+      if (relayed === 'offline') throw new WorkforceError('unavailable', 'The PC that asked is not reachable right now; this request waits until it is back.');
+      if (relayed === 'none') drop(); // answered elsewhere or gone
+    }
+    return this.t.views([this.t.require(task.id)])[0];
+  }
+
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView {
     const s = this.t.s;
     const found = typeof ref === 'string' ? this.t.repo.get(ref) : blockTodo(s, ref.messageId, ref.blockIndex);

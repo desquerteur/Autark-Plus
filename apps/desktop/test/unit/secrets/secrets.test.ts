@@ -45,10 +45,10 @@ test('no scope: a password and a card work for every agent on every site, nothin
   assert.ok(vault.list()[0].lastUsedAt);
 });
 
-test('redact replaces raw, base64, url-encoded and hex variants; short values are ignored', async () => {
+test('redact replaces encoded variants and short values in labelled secret places', async () => {
   const { vault } = setup();
   const key = await vault.save({ label: 'OpenAI key', kind: 'api_key', value: 'sk-test/abc+123=xyz' });
-  await vault.save({ label: 'PIN', kind: 'password', value: '1234' });
+  const pin = await vault.save({ label: 'PIN', kind: 'password', value: '1234' });
   const text = [
     'key sk-test/abc+123=xyz',
     Buffer.from('sk-test/abc+123=xyz').toString('base64'),
@@ -57,7 +57,8 @@ test('redact replaces raw, base64, url-encoded and hex variants; short values ar
   ].join(' | ');
   const redacted = vault.redact(text);
   assert.equal(redacted.split(`secret://${key.id}`).length - 1, 3);
-  assert.ok(redacted.includes('pin 1234'));
+  assert.ok(redacted.includes(`pin secret://${pin.id}`));
+  assert.equal(vault.redact('Room 1234'), 'Room 1234', 'ordinary short numbers are not secrets');
   assert.ok(!redacted.includes('sk-test'));
 });
 

@@ -1,6 +1,6 @@
 // Settings sections `day` and `calendar` (B-041, the My day concept §4): working hours,
-// the planning buffer and the morning plan, My day's "AI helps" switch, keeping the PC awake for queued agent
-// work after hours and the agents' lane in the calendar; plus the Google OAuth client the person connects
+// the planning buffer and the morning plan, My day's "AI helps" switch and the agents' lane in the calendar
+// (keeping the PC awake is preferences.keepPcAwake since upstream 004ae9e4); plus the Google OAuth client the person connects
 // (the client secret lives in the vault – settings hold only its id). They join Settings by module
 // augmentation. All day math uses settings.profile.timezone. lastEvening is the one "since
 // last evening" rule of the runtime (day/briefing.ts, day/handed-off.ts).
@@ -15,15 +15,8 @@ export interface DaySettings {
   autoPlan: boolean; // morning plan, default true
   planAt: string; // default '06:00'
   aiHelps: boolean; // My day input switch "AI helps" (tidy, sort, assistant prep), default true
-  keepAwake: boolean; // B-078: the screen stays on while agents work; also keeps the PC awake while queued agent work exists after workEnd, default true
   agentLane: boolean; // show agents' schedule runs in My day's calendar, default false
 }
-
-/**
- * B-078 (D17): the keep-awake reason of running agent turns with day.keepAwake on – the host then keeps the screen on
- * ('prevent-display-sleep', main/host-services.ts); any other reason only keeps the app from being suspended.
- */
-export const SCREEN_ON_REASON = 'Agents are working – the screen stays on';
 
 /** Before 04:00 "tomorrow" means the coming day; one constant for parser, planner, Timer. */
 export const DAY_BOUNDARY_HOUR = 4;
@@ -31,7 +24,7 @@ export const DAY_BOUNDARY_HOUR = 4;
 export const MAX_BUFFER_MIN = 60;
 
 export const DEFAULT_DAY_SETTINGS: Readonly<DaySettings> = Object.freeze({
-  workStart: '08:00', workEnd: '20:00', bufferMin: 10, autoPlan: true, planAt: '06:00', aiHelps: true, keepAwake: true, agentLane: false,
+  workStart: '08:00', workEnd: '20:00', bufferMin: 10, autoPlan: true, planAt: '06:00', aiHelps: true, agentLane: false,
 });
 
 /** Settings › calendar: the person's own Google OAuth client (Desktop app type). */

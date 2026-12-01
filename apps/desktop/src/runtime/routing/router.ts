@@ -23,7 +23,8 @@
 //       again. A kind's default other than the one it is when every account runs (pool.ts whole) stands in too. The reason says which and why. A part starts on its origin's model; a fresh one that names none runs
 //       on the executing default when its origin is above it. AF-023: after a pin whose accounts all cannot run, or a
 //       failover off the model I am on, the same model on another connection goes first (closestModel distance 0).
-//     → a runtime helper call without any of these: the deterministic score (score.ts)
+//     → a runtime helper call without any of these: the deterministic score (score.ts), a model the subconscious measured
+//       fast first (helper-default.ts fastest; upstream 24.11.2026, Konrad #390: the fallback must not jump silently to a slow model)
 //   → effort (previous.ts startEffortBy), clamped to the model's efforts; a person's new line in the chat raises it to
 //     high or above (person-turn.ts) unless my own request or my fixed effort set it; account: the healthy accounts of
 //     that model – plans keep rotating as before.
@@ -52,7 +53,7 @@ import { PIN_TEXT, pinProblem, resolvePin, settingsPin } from './pins.ts';
 import { BY_REQUEST, MODEL_REQUESTED, effortSource, modelAsked, startEffortBy } from './previous.ts';
 import { NO_MODEL_MESSAGE, askedMiss, cannotRun, nothingFits } from './unfit.ts';
 import { buildPool, type PoolEntry } from './pool.ts';
-import { helperDefault } from './helper-default.ts';
+import { fastest, helperDefault, noteHelperRoute } from './helper-default.ts';
 import { workPlanOf } from './preference.ts';
 import { listPrice, marginalCost, scoreModel, strengthOf, tierRank, type CostMode, type Tier } from './score.ts';
 import { NEED_TEXT, NO_FIT_TEXT, needChoice, raisedText, stepUpEffort } from './need.ts';
@@ -90,11 +91,13 @@ export class RouterImpl implements Router {
     // when it can; else the use's fallback order or the automatic pick, marked for the chat (account-fallback.ts).
     const s = this.deps.services();
     const routing = s.settings.get().routing;
-    return settleAccount({
+    const settled = settleAccount({
       decision, choice: chosenAccount(s, request.agent, request.conversationId), wanted: seen.blocked, models: s.catalog.list(),
       accounts: s.accounts.list(), now: s.clock.now(), exclude: new Set(request.exclude ?? []), fallback: routing.accountFallback,
       order: fallbackOrder(routing.fallbacks, fallbackUseOf(request.agent.id === SYSTEM_ID)), runnable: seen.runnable ?? (() => true),
     });
+    noteHelperRoute(s, request, settled); // upstream 24.11.2026 (Konrad #390): a SYSTEM call leaving the helper default shows in the log
+    return settled;
   }
 
   private async pick(request: RouteRequest, seen: PickNote = {}): Promise<RouteDecision> {
@@ -201,7 +204,10 @@ export class RouterImpl implements Router {
       if (only) return undefined;
       const unsuitable = why && why !== 'unavailable' ? why : undefined;
       if (pinned && !unsuitable) failedPrice ??= listPrice(pinned); // B-080: it cannot run now (not: unfit for this work)
-      fallbackReason ??= unsuitable ? `pinned model unsuitable (${pinProblem(unsuitable, category)})` : 'pinned model unavailable';
+      // upstream 24.11.2026 (feedback 96AFD12B): a pin that only a pay-per-use key could run says so – the route line was silent on why.
+      const paidOnly = pinned && !why && accountsFor(pinned).length > 0;
+      fallbackReason ??= unsuitable ? `pinned model unsuitable (${pinProblem(unsuitable, category)})`
+        : paidOnly ? `pinned model unavailable (${pinned.name}: only a pay-per-use key runs it)` : 'pinned model unavailable';
       return undefined;
     };
     const startPin = () => (policy.pin ? tryPin(policy.pin, false) : undefined);
@@ -265,8 +271,10 @@ export class RouterImpl implements Router {
 
     // A runtime helper call that nothing above answered: the best score.
     if (runtime) {
-      const chosen = ranked[0];
-      return decide(chosen, fallbackReason ? 'fallback' : 'rules', [fallbackReason, `${categoryLabel(category)} · ${ruleReason(chosen, category, costMode)}`].filter(Boolean).join(' · '), false);
+      const quick = fastest(s, ranked)!; // ranked is not empty here; a model measured fast stands before a better score that is not known fast
+      const chosen = quick.entry;
+      const why = chosen === ranked[0] ? ruleReason(chosen, category, costMode) : `measured fast (median ${((quick.median ?? 0) / 1000).toFixed(1)} s)`;
+      return decide(chosen, fallbackReason ? 'fallback' : 'rules', [fallbackReason, `${categoryLabel(category)} · ${why}`].filter(Boolean).join(' · '), false);
     }
 
     // 5. Auto: the model I am on while it fits my kind – its tier, nothing else – and is not one I only stand on,

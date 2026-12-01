@@ -34,6 +34,7 @@ import type { AccountService, DecisionService, EngineRegistry, KnowledgeService,
 import type { DeviceService, FileStore, McpHub, NotificationService, RunJournal, SpendLedger, SecretService, ToolRegistry } from './contracts/safety.ts';
 export type * from './contracts/models.ts';
 export type * from './contracts/safety.ts';
+import type { SecurityService } from './security/service.ts';
 import type { SpeechToText } from './contracts/voice.ts';
 export type * from './contracts/voice.ts';
 /** Addition (CTX4): skill modes on save and skills from agent files (augments contracts/models.ts). */
@@ -416,4 +417,5 @@ export interface RuntimeServices {
   runs: RunJournal;
   /** Addition (MM1): speech to text for dictation and agents hearing recordings (voice/transcribe.ts). */
   stt: SpeechToText;
+  security: SecurityService;
 }
