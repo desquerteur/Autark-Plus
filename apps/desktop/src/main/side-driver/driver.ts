@@ -190,7 +190,7 @@ export class SideDriver {
   }
 
   private where(tab: SideTab): Pick<SideBrowserResult, 'tab' | 'url' | 'title'> {
-    return { tab: tab.id, url: maskUrl(tab.contents.getURL(), undefined, 2000), title: tab.contents.getTitle() };
+    return { tab: tab.id, url: tab.hidden.redact(maskUrl(tab.contents.getURL(), undefined, Infinity)).slice(0, 2000), title: tab.hidden.redact(tab.contents.getTitle()) };
   }
 
   private async run(call: SideBrowserCall): Promise<SideBrowserResult> {
@@ -222,13 +222,20 @@ export class SideDriver {
       }
       case 'act': return this.act(tab, call, key);
       case 'screenshot': return { ok: true, ...this.where(tab), ...(await screenshot(tab, call)) };
-      case 'text': return { ok: true, ...this.where(tab), text: await pageText(tab) };
-      case 'console': return { ok: true, ...this.where(tab), text: tab.console.text(call) };
+      case 'text': {
+        await tab.refreshHidden();
+        return { ok: true, ...this.where(tab), text: await pageText(tab) };
+      }
+      case 'console': {
+        await tab.refreshHidden();
+        return { ok: true, ...this.where(tab), text: tab.console.text(call, tab.hidden.redact) };
+      }
       case 'network': {
-        if (!call.requestId) return { ok: true, ...this.where(tab), text: tab.network.text(call) };
+        await tab.refreshHidden();
+        if (!call.requestId) return { ok: true, ...this.where(tab), text: tab.network.text(call, tab.hidden.redact) };
         const body = await responseBody(tab, call.requestId);
-        const detail = tab.network.detail(call.requestId, body);
-        if (!detail) throw new SideError(`There is no request ${call.requestId} in this tab's list – list the requests again (network without requestId).`);
+        const detail = tab.network.detail(call.requestId, body, tab.hidden.redact);
+        if (!detail) throw new SideError(`There is no request ${tab.hidden.redact(call.requestId)} in this tab's list – list the requests again (network without requestId).`);
         return { ok: true, ...this.where(tab), text: body ? detail : `${detail}\n(No body is kept for this request – it failed, was a redirect, or the tab moved on since.)` };
       }
       case 'eval':
@@ -335,18 +342,21 @@ export class SideDriver {
       await tab.holdPicking(true); // B-081: my clicks and keys reach the page, never the person's Pin picker there
       for (const step of steps) {
         if (tab.personActive(PERSON_PRIORITY_MS)) { failure = new SideError(BUSY, { personActive: true }); break; }
+        await tab.refreshHidden(); // preserve payment data in frames before a step can remove or navigate them
         try { await runStep(ctx, step); } catch (error) {
-          failure = error instanceof SideError ? error : new SideError(`Step ${done + 1} (${step.action}) failed: ${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`);
+          const why = tab.hidden.redact(error instanceof Error ? error.message : String(error)).slice(0, 200);
+          failure = error instanceof SideError ? new SideError(why, error) : new SideError(`Step ${done + 1} (${step.action}) failed: ${why}`);
           break;
         }
         done += 1;
+        if (step.action === 'fill' || step.action === 'type' || step.action === 'select') await tab.refreshHidden();
         await this.settle(tab, done < steps.length ? 40 : 120);
       }
     } finally { release(tab, group); void tab.holdPicking(false); }
     if (failure && done > 0 && !/^Step \d/.test(failure.message)) failure = new SideError(`Step ${done + 1} (${steps[done]!.action}): ${failure.message}`, failure);
     const result: SideBrowserResult = { ok: !failure, ...this.where(tab), done, ...(failure ? { error: failure.message } : {}), ...(failure?.personActive ? { personActive: true } : {}) };
     // A page dialog blocks the page: it is the change (the page itself cannot be read until it is answered).
-    if (tab.dialog) { result.changes = `Dialog: ${tab.dialog.type} ${JSON.stringify(tab.dialog.message)} – press Enter to accept or Escape to dismiss it.`; return result; }
+    if (tab.dialog) { result.changes = `Dialog: ${tab.dialog.type} ${JSON.stringify(tab.hidden.redact(tab.dialog.message))} – press Enter to accept or Escape to dismiss it.`; return result; }
     if (done === 0) return result;
     const { look, human } = await takeLook(tab).catch(() => ({ look: undefined, human: false }));
     if (!look) return result;
