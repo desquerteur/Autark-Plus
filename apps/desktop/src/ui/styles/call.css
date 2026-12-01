@@ -54,6 +54,7 @@
 .call-name { margin: 0; font-size: 28px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .call-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 0; color: var(--call-muted); font-size: 15px; min-height: 24px; }
 .call-view[data-phase=speaking] .call-status > span:last-child { color: var(--call-agent); }
+.call-ai-voice { margin: 0; color: var(--call-muted); font-size: 12px; line-height: 16px; } /* Konrad 27.11.2026: the call's voice is machine-generated – always shown */
 .call-muted-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--call-tint-strong); color: var(--call-fg); font-size: 12px; }
 
 .call-wave { width: 240px; height: 44px; margin: 6px 0 2px; }
@@ -94,6 +95,7 @@
 .call-mini-text { display: flex; flex-direction: column; min-width: 0; }
 .call-mini-name { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .call-mini-status { display: inline-flex; align-items: center; gap: 4px; color: var(--call-muted); font-size: 12px; white-space: nowrap; }
+.call-mini-ai { overflow: hidden; color: var(--call-muted); font-size: 11px; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; } /* Konrad 27.11.2026: always shown */
 .call-view.mini[data-phase=speaking] .call-mini-status { color: var(--call-agent); }
 .call-mini-controls { display: flex; gap: 6px; flex: none; }
 .call-mini-controls .call-control { width: auto; }

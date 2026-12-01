@@ -20,7 +20,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
-import { RING_MS, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallState, type LiveCall } from '../../shared/model/call.ts';
+import { RING_MS, ringBody, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallState, type LiveCall } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
@@ -99,7 +99,7 @@ export class Rings {
     const phones = await this.phones().catch(() => [] as HeldSub[]);
     const { url } = pushTarget({ kind: 'important', conversationId: request.conversationId });
     const tag = `call:${id}`;
-    const payload = { kind: 'important', title: `${name} calls`, body: why, url, tag, id, conversationId: request.conversationId, ring: true };
+    const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true };
     void pushTo(s, phones, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
     const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer, link }) => link.kind === 'ceo' && s.devices.online(peer.id)).length, 0);
     return { callId: id, rowId: row.id, until, online: { pcs, phones: phones.length } };
@@ -197,7 +197,7 @@ export class Rings {
         entry.timer = this.deps.timers.set(() => this.expire(record.id), Math.max(0, record.ring!.until - now));
         if (alert && !before && !this.seat()) {
           const title = `${this.nameOf(record.ring!.by)} calls`;
-          quiet(() => void s.host.notify({ title, body: record.ring!.why, tag: `call:${record.id}` }).catch(() => false), undefined);
+          quiet(() => void s.host.notify({ title, body: ringBody(record.ring!.why), tag: `call:${record.id}` }).catch(() => false), undefined);
           // the 'notify' event of its own kind (never a toast: the window has its call notice; the ring pushed already)
           quiet(() => s.bus.emit('notify', { kind: 'call', title, body: record.ring!.why, conversationId: message.conversationId, toast: false, call: { id: record.id, until: record.ring!.until } }), undefined);
         }

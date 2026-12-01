@@ -11,6 +11,8 @@
 // a bar under the header row.
 // Owns: the view's markup, its keyboard and the mini window's place. Never: starts or ends engines itself
 // (call-session.ts), or draws the levels (CallWave.tsx).
+// Konrad 27.11.2026: both the full view (under the status) and the mini window say "AI voice (machine-generated)" for as
+// long as they show (the local voice's licence, OpenRAIL-M).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon, Menu } from '../../lib/ui.tsx';
@@ -24,6 +26,7 @@ import type { CallUi } from './call-session.ts';
 import { callSink, setCallSink, sinkSupported } from './call-levels.ts';
 import { useCallLevels } from './CallWave.tsx';
 import { CallShare } from './CallShare.tsx';
+import { AI_VOICE_NOTICE } from '../../../shared/model/call.ts';
 import { callShare, canShare, stopShare, toggleShare, type ShareKind } from './call-view.ts';
 import { realtimeChat } from './realtime-call.ts';
 import { pageZoom, unzoom } from '../../lib/platform.ts';
@@ -142,6 +145,7 @@ function CallFull(props: { ui: CallUi }) {
           {ui.muted && <span class="call-muted-badge"><Icon name="microphone-slash" size={14} />{CALL_TEXT.muted}</span>}
           <span>{statusLine(phase, clock)}</span>
         </p>
+        <p class="call-ai-voice">{AI_VOICE_NOTICE}</p>
         <canvas class="call-wave" ref={wave} aria-hidden="true" />
         {ui.captions && (
           <div class="call-captions" aria-live="polite">
@@ -227,6 +231,7 @@ function CallMini(props: { ui: CallUi }) {
         <span class="call-mini-text">
           <span class="call-mini-name">{name}</span>
           <span class="call-mini-status tabular">{ui.muted && <Icon name="microphone-slash" size={12} />}{statusLine(phase, clock)}</span>
+          <span class="call-mini-ai">{AI_VOICE_NOTICE}</span>
         </span>
       </button>
       <div class="call-mini-controls">
