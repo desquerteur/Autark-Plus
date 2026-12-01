@@ -166,13 +166,16 @@ export class PwaService {
   async link(input: { name?: string; route?: string; loopback?: boolean } = {}): Promise<{ url: string; qrDataUrl: string; expiresAt: number; code: string }> {
     const urls = await this.freshUrls();
     // AF-025: a headless runtime bound to this PC only pairs a browser on the same machine (`loopback`): its localhost address.
-    const base = phoneUrl(urls) ?? (input.loopback ? urls.find((url) => url.startsWith('http://localhost:')) : undefined);
+    const phone = phoneUrl(urls);
+    const base = phone ?? (input.loopback ? urls.find((url) => url.startsWith('http://localhost:')) : undefined);
     if (!base) throw new WorkforceError('conflict', UNREACHABLE);
     const { secret, expiresAt } = this.tokens.createLink({ name: input.name });
     const code = this.codes.issue(hashToken(secret), expiresAt);
     const to = isPhoneRoute(input.route) ? `&to=${encodeURIComponent(input.route)}` : '';
     const url = `${base}/#pair=${secret}${to}`;
-    return { url, qrDataUrl: await this.deps.qr(url), expiresAt, code };
+    // A localhost link (`loopback`, the headless terminal) is never a QR image: no phone can open it, and the PNG
+    // costs seconds of main-thread time on a slow ARM board (minutes under emulation) for a picture nobody shows.
+    return { url, qrDataUrl: phone ? await this.deps.qr(url) : '', expiresAt, code };
   }
 
   /** Consumes a pairing secret or its 6-digit code, registers the browser as a client device and returns its token. */

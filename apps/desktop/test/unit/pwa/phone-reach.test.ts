@@ -96,6 +96,20 @@ test('a link is never a localhost-only QR: refused while phones cannot reach thi
   assert.match((await lan.pwa.link()).url, /^http:\/\/192\.168\.1\.20:47811\/#pair=/);
 });
 
+test('a loopback link (headless terminal) is the localhost address without a QR image; with a phone address it keeps its QR', async () => {
+  // ARM64 under QEMU (1 Dec 2026): rendering this unused PNG blocked the headless runtime for minutes after start and
+  // on every `autark-headless pair`, so the pair command's RPC never got an answer.
+  const local = setup();
+  const link = await local.pwa.link({ loopback: true });
+  assert.match(link.url, /^http:\/\/localhost:47811\/#pair=[\w-]{40,}$/);
+  assert.equal(link.qrDataUrl, '', 'no phone can open a localhost link, so no image is rendered');
+  assert.match(link.code, /^\d{6}$/);
+  const lan = setup({ bind: 'lan', interfaces: LAN as never });
+  const reachable = await lan.pwa.link({ loopback: true });
+  assert.match(reachable.url, /^http:\/\/192\.168\.1\.20:47811\/#pair=/);
+  assert.equal(reachable.qrDataUrl, `qr:${reachable.url}`);
+});
+
 test('phone access turned on without a choice: the same network while only the loopback answers, otherwise the bind stays', async () => {
   const alone = setup();
   alone.settings.pwa.enabled = false;
