@@ -375,7 +375,7 @@ public final class PhoneConnection implements StreamProxy.Channels {
                 nudge();
             }
         };
-        PeerChannel next = Route.open(DirectPipe.openers(addressesOf(fp)), Route.DIRECT_MS, tunnel,
+        PeerChannel next = Route.open(DirectPipe.openers(addressesOf(fp), fp), Route.DIRECT_MS, tunnel,
                 (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener));
         holder[0] = next;
         PcVersion question = new PcVersion(next::send);
