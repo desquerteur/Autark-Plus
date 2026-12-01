@@ -14,7 +14,7 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from './fakes.ts';
 
 test('deviceLoad and loadIn: MB rounded; a ping without load or with a broken one reads as none', () => {
-  assert.deepEqual(deviceLoad(2, 3.6 * 1024 * 1024 * 1024), { freeMemoryMb: 3686, runs: 2 });
+  assert.deepEqual(deviceLoad(2, undefined, 3.6 * 1024 * 1024 * 1024), { freeMemoryMb: 3686, runs: 2 });
   assert.deepEqual(loadIn({ ok: true, at: 1, load: { freeMemoryMb: 5120.4, runs: 0 } }), { freeMemoryMb: 5120, runs: 0 });
   for (const answer of [{ ok: true, at: 1 }, { load: { freeMemoryMb: 'x', runs: 1 } }, { load: { freeMemoryMb: 10, runs: -1 } }, null, undefined]) {
     assert.equal(loadIn(answer), undefined, JSON.stringify(answer));

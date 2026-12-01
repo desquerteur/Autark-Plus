@@ -36,6 +36,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { firesHere } from './home.ts';
 import { keepNewerStandard } from '../../org/standard.ts';
 import '../../contracts/people.ts';
+import { SYSTEM_ID } from '../../../shared/ids.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -206,15 +207,19 @@ const agents: Table = {
   emit: (id, { s }) => { const agent = s.org.get(id); if (agent) s.bus.emit('agent.upserted', agent); },
 };
 
+/** Umzug 21.11.2026 (PCSEC H2): a security request's to-do keeps its client id apr:<id> on every PC, so an answer there finds it. */
+const approvalClient = (row: Wire): string | undefined => (typeof row.client_id === 'string' && row.client_id.startsWith('apr:') && row.created_by === SYSTEM_ID ? row.client_id : undefined);
+
 const tasks: Table = {
-  name: 'tasks', skip: ['client_id'], soft: ['updated_at'],
+  name: 'tasks', soft: ['updated_at', 'client_id'], // client_id: no change on its own (a PC before this one never sends it)
+  view: (row) => { if (!approvalClient(row)) delete row.client_id; return row; }, // every other client id stays here
   write: (row, { s }) => {
     const repo = new TaskRepo(s.db);
     const chat = row.conversation_id && !exists(s.db, 'conversations', row.conversation_id);
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
-    if (current) repo.save(task, current.rev); else repo.insert(task);
+    if (current) repo.save(task, current.rev); else repo.insert(task, approvalClient(row));
     return Boolean(chat || parent);
   },
   drop: (id, { s }) => {

@@ -121,7 +121,9 @@ export async function runRemoteTool(services: RuntimeServices, params: unknown, 
   };
   remoteCaller.set(ctx, from);
   services.log.info('remote tool call', { from: fromDeviceId, tool: call.name, agentId: call.agentId, runId: call.runId });
-  await gateOtherPcs(services, { agentId: call.agentId, agentName: agent.name, summary: tool.name, fingerprint: needFingerprint(tool.name, { capability: 'otherPcs' }, call.args), chatId: call.conversationId, taskId: call.taskId, signal }, from);
+  let summary = tool.name;
+  try { summary = tool.describe?.(call.args, ctx).summary || summary; } catch { /* the name says what it is */ }
+  await gateOtherPcs(services, { agentId: call.agentId, agentName: agent.name, summary, fingerprint: needFingerprint(tool.name, { capability: 'otherPcs' }, call.args), chatId: call.conversationId, taskId: call.taskId, signal }, from);
   await gateForwarded(tool, call.args, ctx);
   return redactOutput(services, normalizeOutput(await tool.run(call.args, ctx)));
 }

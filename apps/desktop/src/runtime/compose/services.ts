@@ -315,8 +315,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   apps.start();
 
   // Every PC is home of its own data; linked PCs are peers (the mesh keeps them connected). Its identity was loaded first.
-  // A ping answers this PC's load: free memory and the turns at work (devices/load.ts; the dispatcher exists by then).
-  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length) });
+  // A ping answers this PC's load: free memory and the turns at work (devices/load.ts; the dispatcher exists by then),
+  // and this PC's security mode and otherPcs (Umzug 21.11.2026 PCSEC).
+  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()) });
   s.devices = mesh;
   mesh.register(RELAY_METHOD, (params, from) => receiveNotification(s, notifications, params, from));
   createChatMirror(s); // B-050 K8 (a): the derived chat folders <data>/chats (chat-files/mirror.ts; after the mesh: chat.json names this PC); stop step 'chat mirror'

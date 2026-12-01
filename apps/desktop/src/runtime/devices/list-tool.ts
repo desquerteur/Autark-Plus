@@ -11,6 +11,8 @@
 // is dead counts as offline then, instead of holding the answer until the keepalive cuts it.
 // Chat sweep 16.11.2026 (owner 06.11.: put the work on the idle notebook): each online PC of mine says its load – free
 // memory and turns at work, this PC's own and the one its ping answered (load.ts) – so an idle one shows.
+// Umzug 21.11.2026 (PCSEC): each PC keeps its own security; per PC its mode (`security`) and `otherPcs` (what calls from
+// agents on its other PCs get there) – this PC's from its settings, an online PC's from its ping (none from older PCs).
 // Owns: devices.list. Never: stores anything.
 
 import { json, type ToolDef } from '../tools/types.ts';
@@ -28,7 +30,7 @@ function meetingOf(link: DeviceLink): { meetingServer: 'connected' | 'connecting
   return { meetingServer: 'connecting', ...(state.error ? { meetingServerError: state.error } : {}) };
 }
 
-const DESCRIPTION = "Lists this PC, the linked PCs with state, capabilities and load (free memory, agent turns at work) and the linked phones with their phone use. Tools with a device argument run on any of the PCs; without it they run on my home device, with none on this PC.";
+const DESCRIPTION = "Lists this PC, the linked PCs with state, capabilities, load (free memory, agent turns at work) and security (each PC's own mode and what calls from other PCs get there), and the linked phones with their phone use. Tools with a device argument run on any of the PCs; without it they run on my home device, with none on this PC.";
 /** Said only where devices.connect is registered. */
 const LINK_HINT = " This PC's Remote ID and the meeting server come with it; another PC links with devices.connect.";
 
@@ -47,7 +49,8 @@ export function devicesList(link?: DeviceLink): ToolDef {
       const answered = new Map<string, DeviceLoad | undefined>(); // a PC that answered, with the load it sent
       await Promise.all(linked().filter((device) => !device.self && device.id !== self.id).map((device) =>
         service.call(device.id, 'ping', null, ctx.signal, PROBE_MS).then((answer) => { answered.set(device.id, loadIn(answer)); }, () => undefined)));
-      const own = (() => { try { return deviceLoad(ctx.services.dispatcher.activity().length); } catch { return undefined; } })();
+      const rules = (() => { try { return ctx.services.security?.current(); } catch { return undefined; } })();
+      const own = (() => { try { return deviceLoad(ctx.services.dispatcher.activity().length, rules); } catch { return undefined; } })();
       const pcs = linked(); // after the pings: status and last-seen as they are now
       // B-080: the home my calls really go to without device (tools/placement.ts) – none when they run here
       const home = ctx.agent.deviceId && ctx.agent.deviceId !== self.id ? forwardedHome(ctx.services, ctx.agent.deviceId) : undefined;
@@ -63,10 +66,10 @@ export function devicesList(link?: DeviceLink): ToolDef {
         devices: pcs.map((device) => {
           const thisPc = device.self || device.id === self.id;
           const online = thisPc || answered.has(device.id);
-          const load = thisPc ? own : answered.get(device.id);
+          const { security, otherPcs, ...load } = (thisPc ? own : answered.get(device.id)) ?? ({} as Partial<DeviceLoad>);
           return {
             id: device.id, name: device.name, ...(thisPc ? { thisPc: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: device.caps,
-            ...(load ? { load } : {}),
+            ...('runs' in load ? { load } : {}), ...(security ? { security, ...(otherPcs ? { otherPcs } : {}) } : {}),
             ...(device.personId ? { employeeOf: device.personId } : {}),
             ...(!thisPc && device.lastSeenAt ? { lastSeen: new Date(device.lastSeenAt).toISOString() } : {}),
           };
