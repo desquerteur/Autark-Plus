@@ -102,6 +102,7 @@ export class ClaudeStreamParser {
   private readonly fullThinking = new Set<string>(); // thinking blocks taken from full messages (the CLI may repeat a message)
   private readonly tools = new Map<string, string>(); // tool_use id → name
   private readonly answered = new Set<string>(); // message id + text: a block repeated by the CLI counts once
+  private readonly narrated = new Set<string>(); // message id + signature: a repeated narration block counts once
   private hadCommentary = false;
   private readonly quietTasks = new Set<string>(); // B-080: ambient or awaited task ids – never background work of the turn
 
@@ -185,9 +186,16 @@ export class ClaudeStreamParser {
         const msg = isRecord(message.message) ? message.message : {};
         const content = Array.isArray(msg.content) ? msg.content : [];
         if (!sub && typeof message.error === 'string' && message.error) s.assistantError = message.error.slice(0, 80);
+        // 30.11.2026 (lost <chat> blocks): Sonnet/Opus 5.5 can return the words before a tool call as a thinking block holding
+        // only the API's summary; the CLI lists it in `narration_block_indexes` – a 'narration' event each, once per block.
+        const narration: unknown[] = Array.isArray(message.narration_block_indexes) ? message.narration_block_indexes : [];
         for (const [index, block] of content.entries()) {
           if (!isRecord(block)) continue;
           if (block.type === 'thinking') {
+            if (!sub && narration.includes(index)) {
+              const seen = `${str(msg.id) ?? ''} ${str(block.signature) ?? index}`;
+              if (!this.narrated.has(seen)) { this.narrated.add(seen); this.emit({ type: 'narration' }); }
+            }
             // D5 fallback: a thinking block that arrived only in the full message (no partial deltas).
             // Current models may omit the text (empty thinking): nothing is shown then, never a fake.
             const text = typeof block.thinking === 'string' ? block.thinking : '';

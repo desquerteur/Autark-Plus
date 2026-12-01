@@ -199,8 +199,10 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
       if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
     });
-    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(mimicked ? [MIMICKED_NOTE] : [])]);
+    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : [])]);
   } else {
+    // 30.11.2026 (upstream 238339ba): a summary the running turn could not be told about is told on the next one.
+    if (out?.untold.length) saveRepairNotes(services, agentId, thread, out.untold);
     const partial = chatBlocks(attempt.streamed, { final: true }).rest;
     answer = attempt.streamed;
     const files = result.files ?? [];
