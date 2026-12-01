@@ -38,6 +38,12 @@ public final class CaptureFiles extends ContentProvider {
         return file == null ? 0 : file.length();
     }
 
+    /** task_7h78g0xj: "Forget this phone" – every capture goes now (they were taken for the company on screen, the one forgotten). */
+    static void clear(Context context) {
+        File[] files = dir(context).listFiles();
+        if (files != null) for (File file : files) file.delete();
+    }
+
     private static File dir(Context context) { return new File(context.getCacheDir(), "capture"); }
 
     /** The file behind one of my addresses, or null for anything else. */

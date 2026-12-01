@@ -122,6 +122,41 @@ public final class UseLink implements WebSocketClient.Listener {
         if (socket != ws) { Answer left = calls.remove(id); if (left != null) left.error(UNLINKED); }
     }
 
+    /** request()'s failure: the PC's message, or none when it did not answer in time (`late`). */
+    static final class Refused extends Exception {
+        final boolean late;
+        Refused(String message, boolean late) { super(message); this.late = late; }
+    }
+
+    /** call(), waited for on this (non-main) thread at most `ms`: the result, or Refused. */
+    Object request(String method, Map<String, Object> params, long ms) throws Refused, InterruptedException {
+        java.util.concurrent.atomic.AtomicReference<Object> result = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> error = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        call(method, params, new Answer() {
+            @Override public void result(Object value) { result.set(value); done.countDown(); }
+            @Override public void error(String message) { error.set(message); done.countDown(); }
+        });
+        if (!done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS)) throw new Refused(null, true);
+        if (error.get() != null) throw new Refused(error.get(), false);
+        return result.get();
+    }
+
+    /** task_7h78g0xj: "Forget this phone" – the PC ends this phone's own row and token (phone.forget, no params: a device
+     *  names nobody else). True only when the PC answered {ok: true} within `ms`; no socket, an error or no answer is false.
+     *  A thread of the caller's own, never the main one. */
+    public boolean forgetHere(long ms) throws InterruptedException {
+        try {
+            Object answer = request(FORGET_METHOD, Json.map(), ms);
+            return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("ok"));
+        } catch (Refused refused) {
+            return false;
+        }
+    }
+
+    /** The PC's method by which a paired phone removes itself (apps/desktop runtime/rpc/handlers/phone-use.ts). */
+    static final String FORGET_METHOD = "phone.forget";
+
     private void failCalls() {
         for (Integer id : new java.util.ArrayList<>(calls.keySet())) {
             Answer left = calls.remove(id);

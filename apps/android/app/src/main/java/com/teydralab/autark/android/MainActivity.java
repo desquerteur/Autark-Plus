@@ -48,7 +48,9 @@ import android.window.OnBackInvokedDispatcher;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
 import com.teydralab.autark.android.relay.PhoneConnection;
+import com.teydralab.autark.android.relay.StreamProxy;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -118,10 +120,22 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         pendingRoute = state == null ? null : PhoneRoutes.place(state.getString("route"));
-        PhoneConnection.Paired paired = companies.current();
-        if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
-        else { showPair(null, false); if (IntroTour.due(this, preferences)) showTour(); } // the first start: the video over the pairing
-        if (state == null) arrive(getIntent()); // a recreated activity already handled its intent
+        // task_7h78g0xj: a Forget the ended process left half done ends now; page storage it could not prove empty is wiped
+        // before any company opens (never an origin a paired company uses).
+        ForgetJournal owed = journal(this);
+        String left = forgetting == null ? owed.leftover() : null;
+        if (left != null) forgetNative(this, companies, left, owed.leftoverOrigin(), false, false);
+        List<String> live = new ArrayList<>();
+        for (int used : companies.ports()) live.add(StreamProxy.originOf(used));
+        List<String> wipes = owed.due(live, forgettingOrigin);
+        Runnable proceed = () -> {
+            PhoneConnection.Paired paired = companies.current();
+            if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
+            else { showPair(null, false); if (IntroTour.due(this, preferences)) showTour(); } // the first start: the video over the pairing
+            if (state == null) arrive(getIntent()); // a recreated activity already handled its intent
+            forgetNote();
+        };
+        if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
     }
 
     /** A part the screen does without (bar colours, the notification question, the update line): its failure never stops the app. */
@@ -166,6 +180,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** Starts (or reuses) the current company's link, lets only this WebView through its local entrance, opens the PC's UI. */
     private void open(PhoneConnection.Paired paired) {
+        if (forgetting != null && forgetting.equals(companies.currentId())) return; // its Forget runs: its page never loads again
         PairScreens.stop();
         closeTour();
         String gate = CompanyLink.gate(preferences);
@@ -201,6 +216,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** Another company (or the one just paired again): its own link and origin. */
     private void switchTo(String id) {
+        if (forgetting != null) return; // a running Forget ends first (its company stays current and linked until then)
         if (!companies.setCurrent(id)) return;
         teardown();
         open(companies.current());
@@ -252,24 +268,178 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** "Forget this phone" (the profile menu: autark-app:forget or the port's 'forget') – the current company only. */
     @Override public void confirmForget() {
         new AlertDialog.Builder(this)
-                .setMessage("Sign this phone out of this company and remove its pairing here? On the PC, remove it under Settings › Devices too.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Forget", (dialog, which) -> forgetCurrent()).show();
+                .setMessage(FORGET_TEXT)
+                .setNegativeButton("Cancel", null).setPositiveButton("Forget", (dialog, which) -> forgetConfirmed()).show();
     }
 
-    private void forgetCurrent() {
-        String gone = origin;
+    /** task_7h78g0xj: the confirm says before what goes with the pairing – nothing unsent is deleted unsaid. */
+    static final String FORGET_TEXT = "Sign this phone out of this company and remove its pairing here? Messages not sent yet, drafts "
+            + "(the bubble's too) and everything this company's app kept on this phone are deleted too. A PC of the company that "
+            + "is reachable now signs this phone out as well; otherwise remove it there under Settings › Devices.";
+
+    /** The PC did not confirm phone.forget in time (or was not reached): what is left to do there. */
+    static final String FORGET_NOT_ON_PC = "Forgotten on this phone. Your PC did not confirm it: remove this phone there too (Settings › Devices).";
+
+    /** How long Forget waits for the PC to take this phone's token back; a PC that is not reached never holds it up longer. */
+    static final long FORGET_PC_MS = 3_000;
+
+    /** The company's page storage on this phone was not proven empty (PhoneWeb.wipeOrigin): said, never claimed as done. */
+    static final String FORGET_NOT_PROVEN = "Some of this company's data on this phone could not be confirmed as deleted. Autark tries "
+            + "again each time it opens. To remove it for sure now, clear Autark's storage in Android's settings (that removes every "
+            + "company from this phone).";
+
+    /** The company whose Forget runs in this process (from the confirm until its pairing is gone), else null: no second Forget,
+     *  no switch and no page of it meanwhile – also on an activity recreated in between (static, like the link). */
+    private static String forgetting;
+    /** That Forget's origin (a start meanwhile leaves it to the running Forget). */
+    private static String forgettingOrigin;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    /** What Forget still owes across a closed screen or an ended process (ForgetJournal), written at once (commit). */
+    static ForgetJournal journal(android.content.Context context) {
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences("forget", android.content.Context.MODE_PRIVATE);
+        return new ForgetJournal(new Companies.Store() {
+            @Override public String get(String key) { return prefs.getString(key, null); }
+            @Override public void put(String key, String value) {
+                if (value == null) prefs.edit().remove(key).commit(); else prefs.edit().putString(key, value).commit();
+            }
+        });
+    }
+
+    /**
+     * Konrad 1.12.2026 (task_7h78g0xj): first the company's PC takes this phone's token back (phone.forget – a device can
+     * only end its own row there; the roster carries it to the company's other PCs), at most FORGET_PC_MS; then the phone
+     * forgets the company locally whatever the PC said – with the screen on it (forgetLocally) or, when none is open by then,
+     * without one (forgetNative). The journal holds the Forget from the confirm on: a process that ends before its end
+     * finishes it at the next start.
+     */
+    private void forgetConfirmed() {
+        String company = companies.currentId();
+        if (company == null || forgetting != null || companies.portOf(company) < 0) return;
+        String gone = StreamProxy.originOf(companies.portOf(company)); // from the record: known with the entrance closed too
+        forgetting = company;
+        forgettingOrigin = gone;
+        journal(this).begin(company, gone);
+        android.content.Context app = getApplicationContext();
+        CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
+        if (leaving == null) { pcAnswered(app, company, gone, false); return; }
+        Toast.makeText(this, "Signing this phone out…", Toast.LENGTH_SHORT).show();
+        leaving.forgetOnPc(FORGET_PC_MS, (revoked) -> MAIN.post(() -> pcAnswered(app, company, gone, revoked)));
+    }
+
+    /** Main thread, after the PC's answer (or none): the activity on screen with this company wipes its page storage; with
+     *  no such screen open any more (closed, or another company in front) the phone forgets it without one. */
+    private static void pcAnswered(android.content.Context app, String company, String gone, boolean revoked) {
+        MainActivity shown = alive();
+        if (shown != null && company.equals(shown.companies.currentId())) shown.forgetLocally(company, gone, revoked);
+        else settle(app, company, gone, revoked, false);
+    }
+
+    /** The activity that runs the app now (not the crash report's screen, not a destroyed one), else null. */
+    private static MainActivity alive() {
+        MainActivity shown = current;
+        return shown != null && shown.port != null && !shown.isDestroyed() ? shown : null;
+    }
+
+    /** The WebView leaves for the empty page on the forgotten origin and empties its storage there (PhoneWeb.wipeOrigin:
+     *  neither the entrance nor a PC is needed, so a closed entrance or an error page changes nothing), then the pairing goes. */
+    private void forgetLocally(String company, String gone, boolean revoked) {
+        setup = true; // no page of the company gets the port or loads again meanwhile (pageReady, goBack, rendererGone)
+        pageUp = false;
+        chrome.cancelMedia();
+        PhoneWeb.wipeOrigin(web, gone, (wiped) -> settle(getApplicationContext(), company, gone, revoked, wiped));
+    }
+
+    /** Main thread: the pairing goes on the activity whose current company it is, else without a screen (forgetNative);
+     *  what is not confirmed (the PC, the page storage) is said on the screen that is open, or at the next start. */
+    private static void settle(android.content.Context app, String company, String gone, boolean revoked, boolean wiped) {
+        MainActivity shown = alive();
+        if (shown != null && company.equals(shown.companies.currentId())) { shown.forgetCurrent(company, gone, revoked, wiped); shown.forgetNote(); return; }
+        boolean linked = link != null && company.equals(link.company);
+        forgetNative(app, shown == null ? null : shown.companies, company, gone, revoked, wiped);
+        if (shown == null) return;
+        if (linked) shown.reopen(); // its link was the forgotten company's (a pairing finished meanwhile): the current one opens
+        shown.forgetNote();
+    }
+
+    /** The pairing, the origin's remaining storage, the bubble's draft, captures and notices go – this company's only (one
+     *  WebView, one page: captures and notices are the current company's); `wiped` false leaves the origin in the journal. */
+    private void forgetCurrent(String company, String gone, boolean revoked, boolean wiped) {
         teardown();
         leaveWeb();
         port.dispose();
-        PhoneWeb.forgetOrigin(web, gone);
+        boolean saved = companies.removeNow(company); // B2: the pairing is off the disk before the journal ends
+        PhoneWeb.forgetOrigin(web, gone, companies.size() == 0); // B1: the shared gate cookie only with the last company
         origin = null;
-        ShareIn.clear();
         pendingShare = null;
-        PhoneConnection.Paired next = companies.remove(companies.currentId()) == null ? null : companies.current();
+        forgetKept(this);
+        if (saved) journal(this).ended(company, gone, revoked, wiped);
+        else Log.w("Autark", "forget: the company list was not written; the next start finishes the Forget");
+        forgetting = null;
+        forgettingOrigin = null;
+        reopen();
+    }
+
+    /** The current company opens, or the pairing levels when none is left. */
+    private void reopen() {
+        PhoneConnection.Paired next = companies.current();
         if (next != null) { open(next); return; }
         KeepAlive.stop(this);
         preferences.edit().remove("gate").apply();
         showPair(null, false);
+    }
+
+    /** What the phone kept for the company on screen besides its web storage. */
+    private static void forgetKept(android.content.Context context) {
+        ShareIn.clear();
+        com.teydralab.autark.android.phoneuse.UseService.forgetDraft(); // written for this company: never to go out to the next one
+        CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
+        AppNotices.clear(context); // its message notices and a ringing call's notice
+    }
+
+    /**
+     * task_7h78g0xj: the phone forgets `company` with no screen of it open – after the PC's answer with the activity closed,
+     * or at a start after the process ended mid-Forget: its link, what it kept, its origin's IndexedDB (and the shared gate cookie with the last company), its
+     * pairing (on `list`, the open activity's, else read from the prefs). Its page storage stays listed in the journal
+     * unless `wiped`; the next start wipes it (wipeLeft) before any company opens.
+     */
+    private static void forgetNative(android.content.Context app, Companies list, String company, String gone, boolean revoked, boolean wiped) {
+        if (link != null && company.equals(link.company)) { link.stop(app); link = null; }
+        forgetKept(app);
+        SharedPreferences pairing = app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE);
+        Companies rows = list != null ? list : CompanyLink.companies(app, pairing);
+        boolean saved = rows.removeNow(company); // B2: the pairing is off the disk before the journal ends
+        PhoneWeb.forgetOriginStorage(gone, rows.size() == 0); // B1: another company's living page keeps the shared gate cookie
+        if (saved) journal(app).ended(company, gone, revoked, wiped);
+        else Log.w("Autark", "forget: the company list was not written; the next start finishes the Forget"); // the journal still names it
+        if (company.equals(forgetting)) { forgetting = null; forgettingOrigin = null; }
+        if (link == null) optional(() -> KeepAlive.stop(app));
+        if (rows.size() == 0) pairing.edit().remove("gate").apply();
+    }
+
+    /** What a Forget could not confirm, said once on this screen (it waits in the journal while none can show it). */
+    private void forgetNote() {
+        if (isFinishing() || isDestroyed()) return;
+        String note = journal(this).takeNote();
+        if (note == null) return;
+        String text = (note.contains(ForgetJournal.NOTE_PC) ? FORGET_NOT_ON_PC : "The company's pairing is removed from this phone.")
+                + (note.contains(ForgetJournal.NOTE_WIPE) ? "\n\n" + FORGET_NOT_PROVEN : "");
+        new AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
+    /** At a start: origins whose page storage a Forget could not prove empty (ForgetJournal.due – never one a paired company
+     *  uses) are wiped one by one before any company opens; a failure stays listed and is said again. */
+    private void wipeLeft(List<String> left, Runnable then) {
+        if (left.isEmpty()) { then.run(); return; }
+        String gone = left.remove(0);
+        setup = true;
+        PhoneWeb.wipeOrigin(web, gone, (wiped) -> {
+            if (isDestroyed()) return; // the next start tries again
+            ForgetJournal owed = journal(this);
+            if (wiped) { web.loadUrl("about:blank"); PhoneWeb.forgetOrigin(web, gone, companies.size() == 0); owed.wiped(gone); }
+            else owed.unproven();
+            wipeLeft(left, then);
+        });
     }
 
     private void leaveWeb() {

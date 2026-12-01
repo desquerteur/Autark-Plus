@@ -72,6 +72,14 @@ public final class UseService extends AccessibilityService {
     /** The service while it is on (Accessibility settings), else null. */
     public static UseService current() { return current; }
 
+    /** task_7h78g0xj – "Forget this phone" (MainActivity, main thread): the to-do bubble's draft was written for the company
+     *  the phone forgets; it goes with it (the Forget dialog says so) instead of going out to the next company's PC. */
+    public static void forgetDraft() {
+        UseService service = current;
+        TodoButton button = service == null ? null : service.todo;
+        if (button != null) button.forgetDraft();
+    }
+
     /** Called when the service turns on or off (UseLink tells the PC). */
     public static synchronized void onChange(Runnable listener) { changed = listener; }
 

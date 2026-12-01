@@ -21,6 +21,7 @@ import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.WebRtc;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 final class CompanyLink {
     /** What the link reports (any thread). */
@@ -57,6 +58,13 @@ final class CompanyLink {
         return new Companies.Store() {
             @Override public String get(String key) { return prefs.getString(key, null); }
             @Override public void put(String key, String value) { if (value == null) prefs.edit().remove(key).apply(); else prefs.edit().putString(key, value).apply(); }
+            @Override public boolean putNow(Map<String, String> values) { // a Forget's removal: on the disk before its journal ends (B2)
+                SharedPreferences.Editor edit = prefs.edit();
+                for (Map.Entry<String, String> entry : values.entrySet()) {
+                    if (entry.getValue() == null) edit.remove(entry.getKey()); else edit.putString(entry.getKey(), entry.getValue());
+                }
+                return edit.commit();
+            }
         };
     }
 
@@ -86,6 +94,21 @@ final class CompanyLink {
         }, "autark-link-stop");
         closer.setDaemon(true);
         closer.start();
+    }
+
+    /** task_7h78g0xj (Konrad 1.12.2026): "Forget this phone" asks the company's PC to take this phone's token back
+     *  (phone.forget over the phone-use socket, which only ends the caller's own row) on a thread of its own – network never
+     *  on the main thread; `done` hears true once the PC confirmed, false when it refused, was not reached or not within `ms`. */
+    void forgetOnPc(long ms, java.util.function.Consumer<Boolean> done) {
+        Thread asker = new Thread(() -> {
+            boolean revoked = false;
+            try { revoked = use.forgetHere(ms); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+            catch (RuntimeException error) { android.util.Log.w("Autark", "forget on the PC failed: " + error.getClass().getName()); }
+            done.accept(revoked);
+        }, "autark-forget");
+        asker.setDaemon(true);
+        asker.start();
     }
 
     /** The page's PC refused its token: the page goes to the next PC of the company that has not refused in this link. */

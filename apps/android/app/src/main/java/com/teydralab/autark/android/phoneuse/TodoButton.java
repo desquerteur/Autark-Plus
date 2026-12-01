@@ -830,6 +830,23 @@ final class TodoButton {
         main.postDelayed(() -> { setBusy(false); say(null); if (look == Look.PANEL) collapse(); }, call ? 0 : DONE_MS);
     }
 
+    /** task_7h78g0xj (main thread): the phone forgot the company this draft was for – a running dictation or hold ends
+     *  unkept, and the words and shots go (the hold's too), so nothing of it reaches the next company. */
+    void forgetDraft() {
+        stopSpeech();
+        endHoldSpeech();
+        holding = false;
+        holdWords = "";
+        holdJpeg = null;
+        holdThumb = null;
+        quick.clear();
+        post.clear();
+        thumbs.clear();
+        draft = "";
+        if (field != null) field.setText("");
+        if (strip != null) renderStrip();
+    }
+
     /** The app on screen, at `route` (PhoneRoutes) or where it was. */
     private void openApp(String route) {
         Intent intent = new Intent(service, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
