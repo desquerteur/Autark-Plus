@@ -58,7 +58,7 @@ binary was built from the source tag you are reading.
 ## Feature matrix
 
 One place for everything: what comes from the original Autark, what Autark-Plus adds, and what is still missing or planned on either side.
-As of **1 December 2026** (release **0.4.0**, `main` at `bca6bab`).
+As of **2 December 2026** (release **0.4.0**, `main` at `c49be09`).
 
 **Status:** ✅ **Done** – in the released 0.4.0 · ✅ **Done on main** – merged, ships with the next release ·
 🔄 **In progress** – being built or merged · 🗓️ **Planned** – has an issue, not started · ⏭️ **Not taken** – on purpose, reason given
@@ -168,7 +168,7 @@ Every Autark-Plus feature from section 2 stays; where both sides solve the same 
 
 The original kept going after 0.3.16. Every change up to its 0.3.22 (`d2a2b66`) was reviewed. The ones Autark-Plus needs for
 security and reliability came in with one port, [bca6bab](https://github.com/desquerteur/Autark-Plus/commit/bca6bab3) on `main` (7,797 unit tests, 0 failures). They ship with the release after 0.4.0.
-Each row links its tracking issue. The original has since reached 0.3.26; those newer changes are not compared yet.
+Each row links its tracking issue. What the original added in 0.3.23 – 0.3.26 follows in the next part.
 
 **Now in Autark-Plus**
 
@@ -239,12 +239,64 @@ These are extras rather than fixes. Each keeps its issue and is ported when it f
 | Connector result projections | 🗓️ Later | [#69](https://github.com/desquerteur/Autark-Plus/issues/69) |
 | Bubble: media, lock-screen controls | 🗓️ Later | [#70](https://github.com/desquerteur/Autark-Plus/issues/70) |
 | A model hint for one message | 🗓️ Later | [#72](https://github.com/desquerteur/Autark-Plus/issues/72) |
-| Calls: AI-voice notice, separate speech setting | 🗓️ Later | [#74](https://github.com/desquerteur/Autark-Plus/issues/74) |
+| Calls: AI-voice notice, separate speech setting | 🟡 Notice done on main ([#89](https://github.com/desquerteur/Autark-Plus/issues/89)); separate speech setting later ([#104](https://github.com/desquerteur/Autark-Plus/issues/104)) | [#74](https://github.com/desquerteur/Autark-Plus/issues/74) |
 | Leaner context rebuild, memory hints from the subconscious | 🗓️ Later | [#76](https://github.com/desquerteur/Autark-Plus/issues/76) |
 | Native iOS app | 🗓️ Later (own project) | [#81](https://github.com/desquerteur/Autark-Plus/issues/81) |
 | CLI timing measurements | 🗓️ Later | [#84](https://github.com/desquerteur/Autark-Plus/issues/84) |
 | File types, ranges and serving in one place | 🗓️ Later | [#86](https://github.com/desquerteur/Autark-Plus/issues/86) |
 | Remaining internal plumbing of the 0.3.18 snapshot | 🗓️ Reviewed, not ported | [#87](https://github.com/desquerteur/Autark-Plus/issues/87) |
+
+#### Original 0.3.23 – 0.3.26 (ported on 2 December 2026)
+
+Every change of the original up to `94892f5` (0.3.26) was reviewed. The ones needed for security and reliability are on `main` at
+[c49be09](https://github.com/desquerteur/Autark-Plus/commit/c49be094) (7,903 unit tests, 0 failures), each with a regression test that
+fails without it. They ship with the release after 0.4.0. The rest is optional and tracked as one issue per group.
+
+**Now in Autark-Plus**
+
+| Feature | Status | Issue |
+| --- | --- | --- |
+| Secrets masking: runtime tokens, short PINs and CVCs, payment fields in the browser and screenshots | ✅ Done on main ([416c95a](https://github.com/desquerteur/Autark-Plus/commit/416c95a0)) | [#91](https://github.com/desquerteur/Autark-Plus/issues/91) |
+| Chat: agent messages no longer get lost; the open chat catches up after a reconnect | ✅ Done on main ([21fd071](https://github.com/desquerteur/Autark-Plus/commit/21fd071b)) | [#94](https://github.com/desquerteur/Autark-Plus/issues/94), [#92](https://github.com/desquerteur/Autark-Plus/issues/92) |
+| MCP: tool calls stay reliable under load (`/mcp` and the ACP proxy close each connection) | ✅ Done on main ([d055b21](https://github.com/desquerteur/Autark-Plus/commit/d055b21e)) | [#96](https://github.com/desquerteur/Autark-Plus/issues/96) |
+| Two companies on one PC each keep their own peer port; a call for the other company is refused | ✅ Done on main ([0cd0737](https://github.com/desquerteur/Autark-Plus/commit/0cd07376)) | [#93](https://github.com/desquerteur/Autark-Plus/issues/93) |
+| Android: *Forget this phone* revokes it on the PC and wipes the company's data on the phone | ✅ Done on main ([45911d6](https://github.com/desquerteur/Autark-Plus/commit/45911d60)) | [#95](https://github.com/desquerteur/Autark-Plus/issues/95) |
+| Delete guard: `files.delete` keeps data folders; recursive deletes in the shell are checked first | ✅ Done on main ([058173a](https://github.com/desquerteur/Autark-Plus/commit/058173a8)) | [#90](https://github.com/desquerteur/Autark-Plus/issues/90) |
+| Calls: "AI-generated voice" notice on the call view, ring notices and the Android call notice | ✅ Done on main ([2964d16](https://github.com/desquerteur/Autark-Plus/commit/2964d166)) | [#89](https://github.com/desquerteur/Autark-Plus/issues/89) |
+| CLI updates: a warning after an update to a version that is not on the verified list | ✅ Done on main ([0da8c91](https://github.com/desquerteur/Autark-Plus/commit/0da8c916)) | [#97](https://github.com/desquerteur/Autark-Plus/issues/97) |
+| Approvals between PCs: an approval reaches the other PC; `devices.list` shows each PC's mode | ✅ Done on main ([c49be09](https://github.com/desquerteur/Autark-Plus/commit/c49be094)) | [#98](https://github.com/desquerteur/Autark-Plus/issues/98) |
+
+**Later (optional)**
+
+| Feature | Status | Issue |
+| --- | --- | --- |
+| Android app: interface from the app itself, only data goes to the PC; more phone UI fixes | 🗓️ Later | [#99](https://github.com/desquerteur/Autark-Plus/issues/99) |
+| Bubble: lock-screen row, opaque panel, more bubble fixes | 🗓️ Later | [#100](https://github.com/desquerteur/Autark-Plus/issues/100) |
+| Touch and pointer handling (adb and finger presses) | 🗓️ Later | [#101](https://github.com/desquerteur/Autark-Plus/issues/101) |
+| Tasks: linked checklist items, bundled waits on a person | 🗓️ Later | [#102](https://github.com/desquerteur/Autark-Plus/issues/102) |
+| Pairing by ID: refusals explained in words | 🗓️ Later | [#103](https://github.com/desquerteur/Autark-Plus/issues/103) |
+| Voice: generated speech separate from call and read-aloud voice | 🗓️ Later | [#104](https://github.com/desquerteur/Autark-Plus/issues/104) |
+| Wake helper: connection-end log, memory diagnosis | 🗓️ Later | [#105](https://github.com/desquerteur/Autark-Plus/issues/105) |
+| Phone use: back-off for a tunnel that dies at once | 🗓️ Later | [#106](https://github.com/desquerteur/Autark-Plus/issues/106) |
+| Reconnect: no *Try now* / *Choose PC*, half-open sockets found sooner | 🗓️ Later | [#107](https://github.com/desquerteur/Autark-Plus/issues/107) |
+| Android: paste a picture from the keyboard's clipboard | 🗓️ Later | [#108](https://github.com/desquerteur/Autark-Plus/issues/108) |
+| Security texts: the Secure card promises only what it enforces | 🗓️ Later | [#109](https://github.com/desquerteur/Autark-Plus/issues/109) |
+| Android: link retries by itself, no PC picker | 🗓️ Later | [#110](https://github.com/desquerteur/Autark-Plus/issues/110) |
+| Phone use behind a dark screen: screen turns on, lock stays | 🗓️ Later | [#111](https://github.com/desquerteur/Autark-Plus/issues/111) |
+| Android: longer hello and one retry for a PC that hangs | 🗓️ Later | [#112](https://github.com/desquerteur/Autark-Plus/issues/112) |
+| Chat blocks: an unfinished turn keeps its delivery notes | 🗓️ Later | [#113](https://github.com/desquerteur/Autark-Plus/issues/113) |
+| Android site build may install its own updates (Android 12+) | 🗓️ Later | [#114](https://github.com/desquerteur/Autark-Plus/issues/114) |
+| Android: resume interrupted downloads | 🗓️ Later | [#115](https://github.com/desquerteur/Autark-Plus/issues/115) |
+| Android chat: the phone's own text selection | 🗓️ Later | [#116](https://github.com/desquerteur/Autark-Plus/issues/116) |
+| Delete guard for Claude Code / Codex without a native shell | 🗓️ Later | [#117](https://github.com/desquerteur/Autark-Plus/issues/117) |
+| Start notice says *Reinstalled* for the same version | 🗓️ Later | [#118](https://github.com/desquerteur/Autark-Plus/issues/118) |
+| Agents: CPU for the agent being waited on; closing words after a block | 🗓️ Later | [#119](https://github.com/desquerteur/Autark-Plus/issues/119) |
+| Read receipts: two bold ticks once an agent has read a line | 🗓️ Later | [#120](https://github.com/desquerteur/Autark-Plus/issues/120) |
+| Phone chat: a line sent offline goes out once the PC is back | 🗓️ Later | [#121](https://github.com/desquerteur/Autark-Plus/issues/121) |
+| Linux: fixed-key secrets re-encrypted with the keyring | 🗓️ Later | [#122](https://github.com/desquerteur/Autark-Plus/issues/122) |
+| Pause and resume an agent | 🗓️ Later | [#123](https://github.com/desquerteur/Autark-Plus/issues/123) |
+| Android site updates: compile fix for the update id | 🗓️ Later | [#124](https://github.com/desquerteur/Autark-Plus/issues/124) |
+| Side browser: a batch stops itself before the runtime gives up | 🗓️ Later | [#125](https://github.com/desquerteur/Autark-Plus/issues/125) |
 
 ### 4. Autark-Plus extras still planned
 
