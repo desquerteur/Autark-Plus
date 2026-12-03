@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { scheduleSource } from '../../../src/shared/model/origin.ts';
 import { TAKEOVER_MS, watchAwayFrom } from '../../../src/runtime/devices/sync/home.ts';
 import { placeSchedules } from '../../../src/runtime/devices/sync/tables.ts';
 import { watchPersonFallback } from '../../../src/runtime/devices/sync/person-fallback.ts';
@@ -73,6 +74,28 @@ test('the smaller PC comes back after the other fired: the post is not sent twic
   assert.ok((due(a, tea.id) ?? 0) > a.h.clock.now(), 'its due time moved on to the next hour');
   placeSchedules(b.h.services);
   assert.equal(due(b, tea.id), null, 'and dev_b stops firing it');
+});
+
+test('Autark-Plus #34: a person reminder makes one My day item per occurrence, even when the PC that missed it comes back', async () => {
+  const { a, b, leave, back } = twoPcs();
+  const water = a.h.scheduler.create({ ownerId: HUMAN_ID, kind: 'timer', title: 'Drink water', spec: { everyMs: HOUR }, payload: {} });
+  await settle();
+  const items = (pc: Pc) => pc.h.db.all<{ id: string; due_at: number }>('SELECT id, due_at FROM tasks WHERE source = ?', [scheduleSource(water.id)]);
+
+  leave();
+  b.h.clock.advance(TAKEOVER_MS);
+  placeSchedules(b.h.services);
+  b.h.clock.advance(HOUR);
+  b.h.scheduler.tick();
+  assert.equal(items(b).length, 1, 'dev_b put the reminder on My day while dev_a was away');
+
+  back();
+  a.h.clock.advance(HOUR + TAKEOVER_MS + 1_000);
+  assert.ok(await a.sync.catchUp('dev_b', undefined));
+  await settle();
+  assert.equal(items(a).length, 1, 'the My day item came along');
+  a.h.scheduler.tick();
+  assert.deepEqual(items(a).map((row) => row.due_at), items(b).map((row) => row.due_at), 'no second item for the same occurrence');
 });
 
 test('without the watch the old rule stands: the smallest PC fires, however long it is away', async () => {

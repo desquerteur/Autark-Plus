@@ -19,6 +19,7 @@ import { watchPersonReminders } from './person-reminders.ts';
 import { ScheduleRepo } from './repo.ts';
 import { firesBetween, isOneOff, nextFire, validateSpec } from './spec.ts';
 import { ScheduleGone, announceCreated, fireSchedule } from './fire.ts';
+import { scheduleSource } from '../../shared/model/origin.ts';
 
 export const MAX_TIMER_MS = 2 ** 31 - 1; // setTimeout overflows above this (~24.8 days)
 
@@ -291,12 +292,18 @@ export class SchedulerImpl implements Scheduler {
    * fire.ts). A PC that comes back and finds its old due time then only moves on.
    */
   private posted(schedule: Schedule, occurrence: number): boolean {
-    if (schedule.kind !== 'message' || !schedule.conversationId) return false;
     try {
-      return this.s.db.get(
-        `SELECT 1 AS hit FROM messages WHERE conversation_id = ? AND json_extract(meta, '$.scheduleId') = ? AND json_extract(meta, '$.plannedAt') >= ? LIMIT 1`,
-        [schedule.conversationId, schedule.id, occurrence]) !== undefined;
-    } catch { return false; }
+      if (schedule.kind === 'message' && schedule.conversationId) {
+        return this.s.db.get(
+          `SELECT 1 AS hit FROM messages WHERE conversation_id = ? AND json_extract(meta, '$.scheduleId') = ? AND json_extract(meta, '$.plannedAt') >= ? LIMIT 1`,
+          [schedule.conversationId, schedule.id, occurrence]) !== undefined;
+      }
+      // Autark-Plus #34/#61: a person reminder's stamp is its My day item (origin + due time) – one per occurrence.
+      if (schedule.kind === 'timer' && !schedule.taskId) {
+        return this.s.db.get('SELECT 1 AS hit FROM tasks WHERE source = ? AND due_at >= ? LIMIT 1', [scheduleSource(schedule.id), occurrence]) !== undefined;
+      }
+    } catch { /* an unreadable row never stops a fire */ }
+    return false;
   }
 
   /** Runs the schedule's effect; `more` is false when the schedule was deactivated. `run` is its history line (#20). */

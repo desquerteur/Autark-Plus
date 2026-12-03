@@ -38,7 +38,7 @@ import { recoverDepends } from './depends.ts';
 const HOUR_MS = 3600_000;
 
 export type WatchDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'chats' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
-  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'splits' | 'paths' | 'notifications' | 'people'>>;
+  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'splits' | 'paths' | 'notifications' | 'people' | 'devices'>>; // devices: #61 firesHere skips a gone PC
 
 export class TaskWatcher implements OwnershipService {
   private readonly s: WatchDeps;
