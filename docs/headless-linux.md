@@ -127,11 +127,17 @@ Einen neuen Code bekommst du jederzeit mit:
 
 ```bash
 autark-headless pair
-journalctl -u autark -n 20   # dort steht der neue Link und Code
 ```
 
-Der neue Link und Code erscheinen nur in der Konsole bzw. im Log des laufenden Autark, nie beim Befehl selbst: ein
-Kopplungslink ist der eigene Schritt der Person, ein Skript oder Agent, der `pair` aufrufen kann, kann damit trotzdem nichts koppeln.
+Der Befehl gibt den neuen Link und Code direkt aus (im selben Format wie oben). Zusätzlich stehen sie in der Konsole
+bzw. im Log des laufenden Autark – geht die Ausgabe des Befehls verloren, findest du sie dort:
+
+```bash
+journalctl -u autark -n 20
+```
+
+Wer `autark-headless pair` ausführen kann, bekommt damit einen gültigen Kopplungslink. Gib den Befehl (bzw. Zugriff auf
+den Server als root oder Benutzer `autark`) also nur Personen und Skripten, denen du auch vollen Zugriff auf Autark gibst.
 
 Passt die Adresse im Link nicht (z. B. hat der Server mehrere Netzwerke), ersetze den Teil `http://…:47811` durch
 eine der Adressen aus der Zeile `Web:` im Log.
@@ -197,7 +203,7 @@ Mit der heruntergeladenen AppImage geht es auch von Hand:
 ```bash
 ./autark-linux-x64.AppImage --headless                  # Daten in ~/.local/share/autark
 ./autark-linux-x64.AppImage --headless --bind lan --data /pfad/zu/daten
-./autark-linux-x64.AppImage --headless pair             # neuer Code für den laufenden Autark (steht in seiner Konsole/im Log)
+./autark-linux-x64.AppImage --headless pair             # neuer Link und Code für den laufenden Autark (auch in seiner Konsole/im Log)
 ```
 
 Dabei startet das Programm sich selbst im Node-Modus neu. Klappt das auf einem Server nicht (z. B. Fehler zur
