@@ -8,7 +8,9 @@
 //  - an agent's due look wakes it under the one key task:<id> with a note in its voice (stuck, due, going on …) and sets
 //    the look forward by the retry pause, so a wake that ends without a turn on it is not fired again at once;
 //  - a person's work: a due time reached pushes them once; stuck work an agent gave them wakes that agent;
-//    the person's own to-dos get nothing beyond their due time.
+//    the person's own to-dos get nothing beyond their due time;
+//  - stuck agent work told up the chain at start and hourly: its manager after a day, the head above after three, never
+//    a person (tasks/stuck-escalation.ts, #53 wave B).
 // It also follows each turn of an owner on its task (afterTurn: tasks/next.ts lookAfterTurn; a person's Stop pauses
 // it) and brings outage retries forward when an account or model comes back. At start (recover) it converts rows an
 // older PC sent, makes one pass, and wakes the chats whose turn was cut off.
@@ -26,6 +28,7 @@ import { OutageTracker, onlineDeliveryAt } from '../agents/outages.ts';
 import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
+import { escalationPass } from './stuck-escalation.ts';
 import { INTERRUPTED_NOTE, installReceipt, wakeInstaller } from './recover-notes.ts';
 import { OUTAGE_MAX_MS, giverOf, lookAfterTurn, lookOf, namesFor, nextLook, noteOf, stallDelay, wakeReason, type TurnInput } from './next.ts';
 import { giveTask, nameOf, pickOwner, tell } from './give.ts';
@@ -93,6 +96,7 @@ export class TaskWatcher implements OwnershipService {
     }
     for (const task of this.t.repo.unplannedOfPeople()) this.t.repo.setNext(task.id, nextLook(task, now)); // a person's rows from before
     const continued = this.pass();
+    this.escalate();
     let receipt: ReturnType<typeof installReceipt>;
     try { receipt = installReceipt(this.s); } catch (error) { this.s.log?.warn('install receipt not read', { error: String(error) }); }
     if (receipt) wakeInstaller(this.s, receipt);
@@ -103,7 +107,7 @@ export class TaskWatcher implements OwnershipService {
   start(): () => void {
     if (this.offs.length) return () => this.stop();
     const { bus } = this.s;
-    const hourly = setInterval(() => this.pass(), HOUR_MS);
+    const hourly = setInterval(() => { this.pass(); this.escalate(); }, HOUR_MS);
     (hourly as { unref?: () => void }).unref?.();
     const tracker = new OutageTracker(this.accounts(), this.s.catalog?.list() ?? [], this.s.clock.now());
     this.offs = [
@@ -126,6 +130,14 @@ export class TaskWatcher implements OwnershipService {
     for (const off of this.offs.splice(0)) off();
     this.timer.stop();
     this.armedAt = undefined;
+  }
+
+  /** Stuck agent work told up the chain (tasks/stuck-escalation.ts); returns how many wakes went out. */
+  escalate(): number {
+    try { return escalationPass(this.t, (task) => this.watchesHere(task)); } catch (error) {
+      this.s.log?.warn('stuck escalation pass failed', { error: String(error) });
+      return 0;
+    }
   }
 
   // ------------------------------------------------------------- the pass

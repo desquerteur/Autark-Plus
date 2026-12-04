@@ -56,6 +56,7 @@ export interface TaskLedger {
   stalls?: number; // turns in a row that did not move it (the retry pause doubles)
   movedAt?: number; // its last real move: a status change, a new plan or fact, a give, a finished piece, a turn that moved it
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
+  escalated?: { since: number; level: number }; // #53 wave B: the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (runtime/tasks/stuck-escalation.ts)
   givenIn?: string; // the chat of the agent turn that gave it, when that is not its own chat: where the giver hears how it ended
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
 }
