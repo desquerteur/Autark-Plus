@@ -20,6 +20,7 @@ import { snoozeChanged } from '../../tasks/timers.ts';
 import { POST_PRIORITIES, rewordPost, scheduledPost } from '../../schedules/post.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
 import { registerTaskLinks } from './task-links.ts';
+import { MAX_CARD_TASKS } from '../../tasks/cards.ts';
 import { PREVIEW_MAX, previewTimes } from '../../schedules/preview.ts';
 import {
   bad, capJson, id, ids, input, notFound, num, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optStrings, optText, text,
@@ -163,6 +164,17 @@ export function register(table: HandlerTable): void {
   }, TODO);
   table.add('tasks.finish', (params, ctx) => finish(params, ctx), TODO);
   table.add('tasks.reorder', (params, ctx) => reorder(params, ctx), TASKS);
+  // #53 wave B piece 2b (tasks/cards.ts): the person answers a bundled "Waiting on you" card, or puts it off ("Later")
+  table.add('tasks.answerCard', (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['ids', 'reply']);
+    return ctx.services.tasks.answerCard({ ids: ids(o, 'ids', MAX_CARD_TASKS), reply: optText(o, 'reply', { max: 4000, allowEmpty: true, multiline: true }) }, HUMAN_ID);
+  }, TODO);
+  table.add('tasks.laterCard', (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['ids', 'until']);
+    return ctx.services.tasks.laterCard(ids(o, 'ids', MAX_CARD_TASKS), num(o, 'until', { min: 0 }), HUMAN_ID);
+  }, TODO);
   // #53 wave B piece 2: the person hands a plan point over – a linked task of its own (tasks/checklist.ts)
   table.add('tasks.handOverItem', async (params, ctx) => {
     const o = input(params);

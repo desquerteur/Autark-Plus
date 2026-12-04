@@ -165,7 +165,7 @@ export function TasksView() {
   const retry = <button type="button" class="text-button inline" onClick={done.retry}>Retry</button>;
   const body = (
     <>
-      <ForYouCards list={cards} selected={selected} onSelect={select} />
+      <ForYouCards list={cards} selected={selected} onSelect={select} now={now} />
       <QuestCards list={quests} selected={selected} now={now} onSelect={select} />
       <YourTasks list={mine} selected={selected} now={now} onSelect={select} />
       <SlimRows list={rows} selected={selected} onSelect={select} label={owner ? `${ownerChipLabel(owner, agentName)}'s work` : 'Matching work'} />

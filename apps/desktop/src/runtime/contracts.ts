@@ -17,6 +17,7 @@ import type {
   CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskView,
 } from '../shared/model/tasks.ts';
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
+import type { CardAnswer } from './tasks/cards.ts';
 import type { NextRoute } from './agents/next-route.ts';
 import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeQuery, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
 import type {
@@ -194,6 +195,10 @@ export interface TaskService {
   resume(id: string, by: string): TaskView;
   /** #53 wave B piece 2: hands plan point `itemId` of task `id` to `to` – a linked child task, ticked there when done (tasks/checklist.ts). */
   handOverItem(id: string, itemId: string, to: string, by: string, options?: { givenIn?: string }): Promise<TaskView>;
+  /** #53 wave B piece 2b: the person's one answer to a bundled "Waiting on you" card – every task on it stops waiting (tasks/cards.ts). */
+  answerCard(input: CardAnswer, by: string): TaskView[];
+  /** #53 wave B piece 2b "Later": the card's waits rest with a follow-up at `until`. */
+  laterCard(ids: readonly string[], until: number, by: string): TaskView[];
 }
 
 /** The follow-up of each turn of an owner on its task, and the start (tasks/watch.ts – the watcher). */

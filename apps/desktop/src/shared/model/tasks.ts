@@ -77,6 +77,7 @@ export interface TaskWait {
   why: string;
   since: number;
   until?: number;
+  later?: true; // #53 wave B: the person said "Later" on its card – it rests until `until`, then its owner follows up
 }
 
 export interface Task {

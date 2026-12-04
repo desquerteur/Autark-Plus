@@ -36,6 +36,7 @@ import { setTaskRoute } from '../agents/next-route.ts';
 import '../contracts/people.ts';
 import { checklistLedger, readChecklist, readPlan, settleItems, type PlanItem } from '../../shared/model/task-plan.ts';
 import { handOverItem } from './checklist.ts';
+import { answerCard, laterCard, type CardAnswer } from './cards.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
   & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'agentCore'>>; // agentCore: AF-026 (tasks/give.ts)
@@ -268,6 +269,11 @@ export class TaskServiceImpl implements TaskService {
 
   /** #53 wave B piece 2: hands plan point `itemId` to `to` – a linked child task, ticked there when done (tasks/checklist.ts). */
   handOverItem(id: string, itemId: string, to: string, by: string, options: { givenIn?: string } = {}): Promise<TaskView> { return handOverItem(this, id, itemId, to, by, options); }
+
+  /** #53 wave B piece 2b: the person's one answer to a bundled "Waiting on you" card (tasks/cards.ts). */
+  answerCard(input: CardAnswer, by: string): TaskView[] { return answerCard(this, input, by); }
+  /** #53 wave B piece 2b "Later": the card's waits rest with a follow-up at `until`. */
+  laterCard(ids: readonly string[], until: number, by: string): TaskView[] { return laterCard(this, ids, until, by); }
 
   require(id: string): Task {
     const task = this.repo.get(id);

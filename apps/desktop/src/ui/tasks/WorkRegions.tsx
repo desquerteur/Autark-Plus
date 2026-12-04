@@ -21,6 +21,9 @@ import { OwnerBadge, StatusGlyph } from './parts.tsx';
 import { TaskRow } from './TaskRow.tsx';
 import { taskMenu } from './task-menu.ts';
 import { REPORT_MAX, YOUR_TASKS_VISIBLE } from './work-model.ts';
+import { plainWaitOnPerson, waitingCards } from '../../shared/model/waiting-cards.ts';
+import { WaitingCardView } from './WaitingCard.tsx';
+import { sinceText } from './waiting.ts';
 import type { ReportLine, YourStatus, YourTask } from './work-model.ts';
 
 /** One card: owner and title (a click opens the detail), then the question to answer right here. */
@@ -47,13 +50,24 @@ function ForYouCard(props: { task: TaskView; selected: boolean; onSelect: (id: s
   );
 }
 
-export function ForYouCards(props: { list: TaskView[]; selected: string | null; onSelect: (id: string) => void }) {
+/** #53 wave B piece 2b: plain waits on the person with the same question are one card (shared/model/waiting-cards.ts);
+ * a task whose piece asks through a widget keeps its own card. Cards put off ("Later") rest behind one quiet line. */
+export function ForYouCards(props: { list: TaskView[]; selected: string | null; onSelect: (id: string) => void; now?: number }) {
   if (!props.list.length) return null;
+  const now = props.now ?? Date.now();
+  const plain = props.list.filter((task) => plainWaitOnPerson(task) && !openQuestions(task.steps).length);
+  const plainIds = new Set(plain.map((task) => task.id));
+  const bundles = waitingCards(plain, now);
+  const awake = bundles.filter((card) => !card.later);
+  const resting = bundles.filter((card) => card.later);
+  const own = props.list.filter((task) => !plainIds.has(task.id));
   return (
     <section class="foryou" aria-label={WORK_REGIONS.forYou}>
       <ul class="foryou-cards">
-        {props.list.map((task) => <ForYouCard key={task.id} task={task} selected={task.id === props.selected} onSelect={props.onSelect} />)}
+        {awake.map((card) => <WaitingCardView key={card.key} card={card} now={now} selected={props.selected} onSelect={props.onSelect} />)}
+        {own.map((task) => <ForYouCard key={task.id} task={task} selected={task.id === props.selected} onSelect={props.onSelect} />)}
       </ul>
+      {resting.length ? <p class="waiting-card-resting">{resting.length === 1 ? '1 question' : `${resting.length} questions`} put off until {sinceText(Math.min(...resting.map((card) => card.until ?? now)), now, false)}</p> : null}
     </section>
   );
 }

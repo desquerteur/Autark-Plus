@@ -149,3 +149,8 @@ screen's look changes.
 - Points: 8px gap between box and text, 2px row padding, text in `--secondary`, wraps anywhere (long paths). A done point is `--muted` and struck through.
 - Touch (`pointer: coarse`): each row is at least 44px high, box centred. Finished tasks show the boxes disabled; the person only ticks – the agents add, remove and order points.
 - Piece 2 (upstream 163e680d): a point handed over shows a pill after its text – 12px `--muted` text, 1px `--line` outline, fully rounded, 6px side padding: "<owner> · <state of its task>". It opens that task; hover lifts it to `--secondary`. While that task runs, the point's box is disabled ("Ticked when its task is done"). Touch: the pill is at least 32px high. No new colour, font or image.
+
+## "Waiting on you" bundled cards (#53 wave B piece 2b, upstream 163e680d) – `src/ui/tasks/WaitingCard.tsx`, `src/ui/styles/task-center.css`
+- Same shape as the For-you cards (1.5px `--warn` border, `--r-xl`, 5% warn tint): the question first (15px/600, `--text`), then the 12px `--secondary` meta line "owners · N tasks wait on this · since …".
+- The tasks on it are pills (12px, 1px `--line`, fully rounded, ellipsized); hover or the open one takes the `--warn` border. A 2-row answer field (14px, `--line` border, `--surface`) and three buttons: primary "Reply", secondary "Yes, ready", ghost small "Later" (tomorrow 09:00).
+- Cards put off with "Later" rest behind one 12px `--muted` line under the cards. Touch: pills ≥ 32px, buttons ≥ 44px. No new colour, font or image.

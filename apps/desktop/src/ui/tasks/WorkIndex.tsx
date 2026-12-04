@@ -39,7 +39,7 @@ export function WorkIndex() {
             <div class="tasks-scroll">
               <div class="tasks-column">
                 <PendingPosts />
-                <ForYouCards list={cards} selected={selected} onSelect={select} />
+                <ForYouCards list={cards} selected={selected} onSelect={select} now={now} />
                 <YourTasks list={mine} selected={selected} now={now} onSelect={select} />
                 <WorkReport lines={lines} now={now} onSelect={select} />
                 {!cards.length && !lines.length && !mine.length && (loaded.value ? <EmptyState>Nothing needs you.</EmptyState> : <Spinner />)}
