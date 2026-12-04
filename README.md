@@ -58,9 +58,9 @@ binary was built from the source tag you are reading.
 ## Feature matrix
 
 One place for everything: what comes from the original Autark, what Autark-Plus adds, and what is still missing or planned on either side.
-As of **2 December 2026** (release **0.4.0**, `main` at `c49be09`).
+As of **4 December 2026** (release **0.4.1**, `main` at `c3acc46`).
 
-**Status:** ✅ **Done** – in the released 0.4.0 · ✅ **Done on main** – merged, ships with the next release ·
+**Status:** ✅ **Done** – in a released version (0.4.1 or earlier) · ✅ **Done on main** – merged, ships with the next release ·
 🔄 **In progress** – being built or merged · 🗓️ **Planned** – has an issue, not started · ⏭️ **Not taken** – on purpose, reason given
 
 **Upstream:** Autark-Plus extras and fixes that fit the original are proposed to it as issues on [teydra/OpenAutark](https://github.com/teydra/OpenAutark/issues) (#7–#29, filed 21 November 2026); the *Upstream* column links the issue or says why a row was not proposed.
@@ -113,7 +113,7 @@ Everything here is on top of the original; where the original already had a thin
 | **Agents write as agents** | Chat tools always available; `wf` messages carry the agent's name; restarts capped; no inherited agent token in `shell.exec` | ✅ Done | [7c6be7c](https://github.com/desquerteur/Autark-Plus/commit/7c6be7c), [f4d8192](https://github.com/desquerteur/Autark-Plus/commit/f4d8192) ([#2](https://github.com/desquerteur/Autark-Plus/issues/2)) | - | [#25](https://github.com/teydra/OpenAutark/issues/25) |
 | **Report issue → GitHub** | A feedback report becomes an issue in this repository, with a duplicate check | ✅ Done (look-up fix in 0.4.0) | [a4df521](https://github.com/desquerteur/Autark-Plus/commit/a4df521), fix [c195b66](https://github.com/desquerteur/Autark-Plus/commit/c195b66) ([#29](https://github.com/desquerteur/Autark-Plus/issues/29)) | - | Not proposed: fork-only (upstream has its own feedback receiver) |
 | **Feedback** | Sent, confirmed with a number, failures visible and logged | ✅ Done | [6b2090e](https://github.com/desquerteur/Autark-Plus/commit/6b2090e) | No feedback receiver configured; reports go to GitHub issues instead | Not proposed: upstream 0.3.8 covers it |
-| **Updates from this repository** | Source, channel and automatic check in Settings; Windows update helper without console windows; 0.3.10 → 0.3.11 updated by itself ([page](docs/UPDATES.md)) | ✅ Done | [3d00dd2](https://github.com/desquerteur/Autark-Plus/commit/3d00dd2), [074dda6](https://github.com/desquerteur/Autark-Plus/commit/074dda6), [3c0c762](https://github.com/desquerteur/Autark-Plus/commit/3c0c762) ([#1](https://github.com/desquerteur/Autark-Plus/issues/1)) | 0.3.8 cannot install updates by itself: install 0.4.0 once by hand | Fix [#27](https://github.com/teydra/OpenAutark/issues/27) (missing installer); the update source is fork-only, the helper console upstream fixed itself |
+| **Updates from this repository** | Source, channel and automatic check in Settings; Windows update helper without console windows; 0.3.10 → 0.3.11 updated by itself ([page](docs/UPDATES.md)) | ✅ Done | [3d00dd2](https://github.com/desquerteur/Autark-Plus/commit/3d00dd2), [074dda6](https://github.com/desquerteur/Autark-Plus/commit/074dda6), [3c0c762](https://github.com/desquerteur/Autark-Plus/commit/3c0c762) ([#1](https://github.com/desquerteur/Autark-Plus/issues/1)) | 0.3.8 cannot install updates by itself: install 0.4.1 once by hand | Fix [#27](https://github.com/teydra/OpenAutark/issues/27) (missing installer); the update source is fork-only, the helper console upstream fixed itself |
 | **Local release builds** | One script builds Windows x64, macOS arm64/x64, Linux x64/arm64 (tar.gz, AppImage, deb) and the Android APK with checksums ([RELEASING](docs/RELEASING.md)) | ✅ Done | [e9000e3](https://github.com/desquerteur/Autark-Plus/commit/e9000e3), [3a0572a](https://github.com/desquerteur/Autark-Plus/commit/3a0572a) | GitHub Actions locked on this account, so builds run on the release PC | Not proposed: workaround, upstream builds in CI |
 | **Headless Linux** | Run without a window as a service; pair a browser or phone with a link and code ([page](docs/LINUX_HEADLESS.md)) | ✅ Done | [8b6696b](https://github.com/desquerteur/Autark-Plus/commit/8b6696b) (11 tests) | **Not yet run on a real Linux host** | [#26](https://github.com/teydra/OpenAutark/issues/26) |
 
@@ -122,43 +122,43 @@ Everything here is on top of the original; where the original already had a thin
 The original moved on from 0.3.6 to 0.3.16 after Autark-Plus branched off, and later to 0.3.22 and beyond. The first table covers 0.3.6 – 0.3.16,
 the [second](#original-0317--0322-ported-on-1-december-2026) what came after. All of it came in with one real `git merge` of the
 original's 0.3.16 ([612ee15](https://github.com/desquerteur/Autark-Plus/commit/612ee158), brought up to date in
-[f62ba72](https://github.com/desquerteur/Autark-Plus/commit/f62ba727)). It is **on `main`** and ships with the release after 0.4.0.
+[f62ba72](https://github.com/desquerteur/Autark-Plus/commit/f62ba727)). It shipped in **0.4.1**.
 No upstream change from 0.3.6 to 0.3.16 was left out; only the rows marked *Planned* or *Not taken* below are not in Autark-Plus.
 Every Autark-Plus feature from section 2 stays; where both sides solve the same thing, the note says how they fit together.
 
 | Original feature (version) | Status in Autark-Plus | Note |
 | --- | --- | --- |
-| Subconscious per turn: opens notes, keeps the model, adjusts effort (0.3.6) | ✅ Done on main | Our effort slider stays your override |
-| One context per agent across chats; condensed tool output; context folding after a step (0.3.6, 0.3.10) | ✅ Done on main | Lower cost, fewer new sessions |
-| Public skill library at library.openautark.com (0.3.6) | ✅ Done on main | Sits beside *Skills from links* |
-| `SYSTEM.md` is the whole prompt; new colleagues pick their name; parts start fresh from their brief (0.3.6) | ✅ Done on main | Compatible with *Personality* |
-| Live bar above the input, addressed messages, agent activity list (0.3.6) | ✅ Done on main | Coexists with our prompt queue and Stop button |
-| Manager greeting on first start, intro video (0.3.6) | ✅ Done on main | Runs after our four-step setup |
-| Phone: Codex/Claude sign-in, re-sign-in task, more PC settings (0.3.6) | ✅ Done on main | |
-| Dictation through the ChatGPT plan in one call; correction of the local fallback (0.3.6, 0.3.8) | ✅ Done on main | Coexists with dictate-and-send |
-| Quitting stays quit; updates always go through (0.3.6, 0.3.11) | ✅ Done on main | Complements our update-helper fix ([#1](https://github.com/desquerteur/Autark-Plus/issues/1)) |
-| Private closing text no longer leaks into a chat; two companies on one PC no longer share a port (0.3.7) | ✅ Done on main | Bug fixes |
-| Stop per agent beside the live line (0.3.8) | ✅ Done on main | Extends our Send → Stop |
-| Account rail with only accounts in use, "Paused on <PC>"; "why nothing can run" line (0.3.8) | ✅ Done on main | Merged with our account pictures and fallback rows |
-| One Claude Code / Codex login per PC for all companies; moving a Claude login between companies (0.3.8) | ✅ Done on main | Our separate Gemini CLI homes stay |
-| Feedback: auto-close, mark done, expiry, frozen-window report with painting, Ctrl+Shift+F, crash report (0.3.8) | ✅ Done on main | *Report issue → GitHub* stays on top |
-| Chats: partial copy, Copy/Reply, swipe to reply, record audio/video/photo, mask typed secrets (0.3.8) | ✅ Done on main | |
-| Team page with roles, sub-agent chats under the manager, work page and Stop across linked PCs (0.3.8) | ✅ Done on main | |
-| People & devices: add-person page, second CEO, pairing on any own device, direct Android connect (0.3.8) | ✅ Done on main | |
-| Settings: Security tab (full access / careful, text for every agent, change log), search in settings, export/import/delete companies (0.3.8) | ✅ Done on main | Our per-agent access modes stay |
-| Model choice and tool-call fixes; restart pause that never ended (0.3.8) | ✅ Done on main | Bug fixes |
-| Direct device-to-device over WebRTC; your own meeting server (0.3.10) | ✅ Done on main | Fits headless Linux |
-| About 95 % less phone traffic (0.3.10) | ✅ Done on main | |
-| Model stays with an agent; cost per turn; fewer messages, one tool call (0.3.10) | ✅ Done on main | Our manual model / effort choice stays |
-| Call voice as its own session; camera, screen and cut-out sharing in calls (0.3.10, 0.3.13) | ✅ Done on main | Our call screen stays |
-| My day 2: next steps, change log with undo, morning briefing; floating to-do button; search own chats; share a web tab (0.3.10) | ✅ Done on main | Schedules reminders show in My day ([6757333](https://github.com/desquerteur/Autark-Plus/commit/6757333), [#34](https://github.com/desquerteur/Autark-Plus/issues/34)) |
-| Account consent, extra usage per plan (0.3.10) | ✅ Done on main | |
-| A declining model is skipped for the turn (0.3.12) | ✅ Done on main | One chain with our account fallback: [#35](https://github.com/desquerteur/Autark-Plus/issues/35) |
-| Update another PC from Settings › Devices (0.3.13) | ✅ Done on main | Uses our update source |
-| Names as given; "CEO" / "You" not taken as your name; cancel a dictation; Claude Code self-update fix (0.3.13, 0.3.14) | ✅ Done on main | Bug fixes |
-| Android 0.3.15 – 0.3.17: bubble, to-do dot, ringing calls, wake PC, open app by name (0.3.9 – 0.3.15) | ✅ Done on main | Our own APK build picks them up |
-| Model picker with providers and full model IDs; side-tab and notification fixes (main after 0.3.16) | ✅ Done on main | Merged with our model menu |
-| Security modes *Trust AI* / *Secure mode* with switches the runtime enforces (0.3.18 – 0.3.22) | ✅ Done on main ([bca6bab](https://github.com/desquerteur/Autark-Plus/commit/bca6bab3)) | Came with the 1 December port, see below. Our per-agent [access modes](#2-what-autark-plus-adds) stay. Docs text still open: [#33](https://github.com/desquerteur/Autark-Plus/issues/33) |
+| Subconscious per turn: opens notes, keeps the model, adjusts effort (0.3.6) | ✅ Done in 0.4.1 | Our effort slider stays your override |
+| One context per agent across chats; condensed tool output; context folding after a step (0.3.6, 0.3.10) | ✅ Done in 0.4.1 | Lower cost, fewer new sessions |
+| Public skill library at library.openautark.com (0.3.6) | ✅ Done in 0.4.1 | Sits beside *Skills from links* |
+| `SYSTEM.md` is the whole prompt; new colleagues pick their name; parts start fresh from their brief (0.3.6) | ✅ Done in 0.4.1 | Compatible with *Personality* |
+| Live bar above the input, addressed messages, agent activity list (0.3.6) | ✅ Done in 0.4.1 | Coexists with our prompt queue and Stop button |
+| Manager greeting on first start, intro video (0.3.6) | ✅ Done in 0.4.1 | Runs after our four-step setup |
+| Phone: Codex/Claude sign-in, re-sign-in task, more PC settings (0.3.6) | ✅ Done in 0.4.1 | |
+| Dictation through the ChatGPT plan in one call; correction of the local fallback (0.3.6, 0.3.8) | ✅ Done in 0.4.1 | Coexists with dictate-and-send |
+| Quitting stays quit; updates always go through (0.3.6, 0.3.11) | ✅ Done in 0.4.1 | Complements our update-helper fix ([#1](https://github.com/desquerteur/Autark-Plus/issues/1)) |
+| Private closing text no longer leaks into a chat; two companies on one PC no longer share a port (0.3.7) | ✅ Done in 0.4.1 | Bug fixes |
+| Stop per agent beside the live line (0.3.8) | ✅ Done in 0.4.1 | Extends our Send → Stop |
+| Account rail with only accounts in use, "Paused on <PC>"; "why nothing can run" line (0.3.8) | ✅ Done in 0.4.1 | Merged with our account pictures and fallback rows |
+| One Claude Code / Codex login per PC for all companies; moving a Claude login between companies (0.3.8) | ✅ Done in 0.4.1 | Our separate Gemini CLI homes stay |
+| Feedback: auto-close, mark done, expiry, frozen-window report with painting, Ctrl+Shift+F, crash report (0.3.8) | ✅ Done in 0.4.1 | *Report issue → GitHub* stays on top |
+| Chats: partial copy, Copy/Reply, swipe to reply, record audio/video/photo, mask typed secrets (0.3.8) | ✅ Done in 0.4.1 | |
+| Team page with roles, sub-agent chats under the manager, work page and Stop across linked PCs (0.3.8) | ✅ Done in 0.4.1 | |
+| People & devices: add-person page, second CEO, pairing on any own device, direct Android connect (0.3.8) | ✅ Done in 0.4.1 | |
+| Settings: Security tab (full access / careful, text for every agent, change log), search in settings, export/import/delete companies (0.3.8) | ✅ Done in 0.4.1 | Our per-agent access modes stay |
+| Model choice and tool-call fixes; restart pause that never ended (0.3.8) | ✅ Done in 0.4.1 | Bug fixes |
+| Direct device-to-device over WebRTC; your own meeting server (0.3.10) | ✅ Done in 0.4.1 | Fits headless Linux |
+| About 95 % less phone traffic (0.3.10) | ✅ Done in 0.4.1 | |
+| Model stays with an agent; cost per turn; fewer messages, one tool call (0.3.10) | ✅ Done in 0.4.1 | Our manual model / effort choice stays |
+| Call voice as its own session; camera, screen and cut-out sharing in calls (0.3.10, 0.3.13) | ✅ Done in 0.4.1 | Our call screen stays |
+| My day 2: next steps, change log with undo, morning briefing; floating to-do button; search own chats; share a web tab (0.3.10) | ✅ Done in 0.4.1 | Schedules reminders show in My day ([6757333](https://github.com/desquerteur/Autark-Plus/commit/6757333), [#34](https://github.com/desquerteur/Autark-Plus/issues/34)) |
+| Account consent, extra usage per plan (0.3.10) | ✅ Done in 0.4.1 | |
+| A declining model is skipped for the turn (0.3.12) | ✅ Done in 0.4.1 | One chain with our account fallback: [#35](https://github.com/desquerteur/Autark-Plus/issues/35) |
+| Update another PC from Settings › Devices (0.3.13) | ✅ Done in 0.4.1 | Uses our update source |
+| Names as given; "CEO" / "You" not taken as your name; cancel a dictation; Claude Code self-update fix (0.3.13, 0.3.14) | ✅ Done in 0.4.1 | Bug fixes |
+| Android 0.3.15 – 0.3.17: bubble, to-do dot, ringing calls, wake PC, open app by name (0.3.9 – 0.3.15) | ✅ Done in 0.4.1 | Our own APK build picks them up |
+| Model picker with providers and full model IDs; side-tab and notification fixes (main after 0.3.16) | ✅ Done in 0.4.1 | Merged with our model menu |
+| Security modes *Trust AI* / *Secure mode* with switches the runtime enforces (0.3.18 – 0.3.22) | ✅ Done in 0.4.1 ([bca6bab](https://github.com/desquerteur/Autark-Plus/commit/bca6bab3)) | Came with the 1 December port, see below. Our per-agent [access modes](#2-what-autark-plus-adds) stay. Docs text still open: [#33](https://github.com/desquerteur/Autark-Plus/issues/33) |
 | Signed Windows installer | 🗓️ Planned ([#31](https://github.com/desquerteur/Autark-Plus/issues/31)) | The original's certificate belongs to its publisher; Autark-Plus needs its own |
 | macOS packages | ✅ Done in 0.4.0 ([#32](https://github.com/desquerteur/Autark-Plus/issues/32)) | arm64 and x64 zips, cross-built on Linux and ad-hoc signed; **not yet started on a real Mac** |
 | Android APK carry-over feeds (android-v0.3.12 / Lite) | ⏭️ Not taken | Autark-Plus builds and ships its own APK with every release |
@@ -167,29 +167,29 @@ Every Autark-Plus feature from section 2 stays; where both sides solve the same 
 #### Original 0.3.17 – 0.3.22 (ported on 1 December 2026)
 
 The original kept going after 0.3.16. Every change up to its 0.3.22 (`d2a2b66`) was reviewed. The ones Autark-Plus needs for
-security and reliability came in with one port, [bca6bab](https://github.com/desquerteur/Autark-Plus/commit/bca6bab3) on `main` (7,797 unit tests, 0 failures). They ship with the release after 0.4.0.
+security and reliability came in with one port, [bca6bab](https://github.com/desquerteur/Autark-Plus/commit/bca6bab3) on `main` (7,797 unit tests, 0 failures). They shipped in **0.4.1**.
 Each row links its tracking issue. What the original added in 0.3.23 – 0.3.26 follows in the next part.
 
 **Now in Autark-Plus**
 
 | Feature | Status | Issue |
 | --- | --- | --- |
-| Security modes *Trust AI* / *Secure mode*: chosen sites only by default, a private temp folder, a blocked action is never reported as done; Secure mode refuses the lock screen, UAC and the secure desktop | ✅ Done on main | - |
-| Secrets masked in shell output and in Claude Code / Codex sessions, including grouped card numbers and labelled codes | ✅ Done on main | - |
-| Updating or quitting no longer hangs on Windows | ✅ Done on main | [#39](https://github.com/desquerteur/Autark-Plus/issues/39) |
-| No false "signed out"; a real re-login goes to the right person | ✅ Done on main | [#45](https://github.com/desquerteur/Autark-Plus/issues/45) |
-| Login sync that is refused stops repeating; a declined plan stays declined | ✅ Done on main | [#60](https://github.com/desquerteur/Autark-Plus/issues/60) |
-| A disabled or used-up plan says why it cannot run and hands over to the next | ✅ Done on main | [#54](https://github.com/desquerteur/Autark-Plus/issues/54) |
-| Codex installations you use stay current; copies the app installed are left alone | ✅ Done on main | [#85](https://github.com/desquerteur/Autark-Plus/issues/85) |
-| Dictation skips silence and never sends account names as hints; plain microphone on Android | ✅ Done on main | [#51](https://github.com/desquerteur/Autark-Plus/issues/51) |
-| A task owner wakes when the named colleague or a dependency finishes | ✅ Done on main | [#52](https://github.com/desquerteur/Autark-Plus/issues/52) |
-| Agent turns wait while the PC is short on memory instead of slowing it down | ✅ Done on main | [#66](https://github.com/desquerteur/Autark-Plus/issues/66) |
-| Typed text survives a dropped connection; one status line instead of many | ✅ Done on main | [#64](https://github.com/desquerteur/Autark-Plus/issues/64) |
-| Phone control: each step has a deadline, the app in front is checked, a consent card asks first | ✅ Done on main | [#56](https://github.com/desquerteur/Autark-Plus/issues/56) |
-| An unreadable device key is repaired without losing your pairing | ✅ Done on main | [#68](https://github.com/desquerteur/Autark-Plus/issues/68) |
-| One desktop bubble per person, even with several companies | ✅ Done on main | [#71](https://github.com/desquerteur/Autark-Plus/issues/71) |
-| Trust AI presses UAC buttons by element, not by screen position | ✅ Done on main | [#73](https://github.com/desquerteur/Autark-Plus/issues/73) |
-| The human manager link and a wake loop from older PCs fixed | ✅ Done on main | [#59](https://github.com/desquerteur/Autark-Plus/issues/59) |
+| Security modes *Trust AI* / *Secure mode*: chosen sites only by default, a private temp folder, a blocked action is never reported as done; Secure mode refuses the lock screen, UAC and the secure desktop | ✅ Done in 0.4.1 | - |
+| Secrets masked in shell output and in Claude Code / Codex sessions, including grouped card numbers and labelled codes | ✅ Done in 0.4.1 | - |
+| Updating or quitting no longer hangs on Windows | ✅ Done in 0.4.1 | [#39](https://github.com/desquerteur/Autark-Plus/issues/39) |
+| No false "signed out"; a real re-login goes to the right person | ✅ Done in 0.4.1 | [#45](https://github.com/desquerteur/Autark-Plus/issues/45) |
+| Login sync that is refused stops repeating; a declined plan stays declined | ✅ Done in 0.4.1 | [#60](https://github.com/desquerteur/Autark-Plus/issues/60) |
+| A disabled or used-up plan says why it cannot run and hands over to the next | ✅ Done in 0.4.1 | [#54](https://github.com/desquerteur/Autark-Plus/issues/54) |
+| Codex installations you use stay current; copies the app installed are left alone | ✅ Done in 0.4.1 | [#85](https://github.com/desquerteur/Autark-Plus/issues/85) |
+| Dictation skips silence and never sends account names as hints; plain microphone on Android | ✅ Done in 0.4.1 | [#51](https://github.com/desquerteur/Autark-Plus/issues/51) |
+| A task owner wakes when the named colleague or a dependency finishes | ✅ Done in 0.4.1 | [#52](https://github.com/desquerteur/Autark-Plus/issues/52) |
+| Agent turns wait while the PC is short on memory instead of slowing it down | ✅ Done in 0.4.1 | [#66](https://github.com/desquerteur/Autark-Plus/issues/66) |
+| Typed text survives a dropped connection; one status line instead of many | ✅ Done in 0.4.1 | [#64](https://github.com/desquerteur/Autark-Plus/issues/64) |
+| Phone control: each step has a deadline, the app in front is checked, a consent card asks first | ✅ Done in 0.4.1 | [#56](https://github.com/desquerteur/Autark-Plus/issues/56) |
+| An unreadable device key is repaired without losing your pairing | ✅ Done in 0.4.1 | [#68](https://github.com/desquerteur/Autark-Plus/issues/68) |
+| One desktop bubble per person, even with several companies | ✅ Done in 0.4.1 | [#71](https://github.com/desquerteur/Autark-Plus/issues/71) |
+| Trust AI presses UAC buttons by element, not by screen position | ✅ Done in 0.4.1 | [#73](https://github.com/desquerteur/Autark-Plus/issues/73) |
+| The human manager link and a wake loop from older PCs fixed | ✅ Done in 0.4.1 | [#59](https://github.com/desquerteur/Autark-Plus/issues/59) |
 
 **Partly in, issue stays open**
 
@@ -250,21 +250,21 @@ These are extras rather than fixes. Each keeps its issue and is ported when it f
 
 Every change of the original up to `94892f5` (0.3.26) was reviewed. The ones needed for security and reliability are on `main` at
 [c49be09](https://github.com/desquerteur/Autark-Plus/commit/c49be094) (7,903 unit tests, 0 failures), each with a regression test that
-fails without it. They ship with the release after 0.4.0. The rest is optional and tracked as one issue per group.
+fails without it. They shipped in **0.4.1**. The rest is optional and tracked as one issue per group.
 
 **Now in Autark-Plus**
 
 | Feature | Status | Issue |
 | --- | --- | --- |
-| Secrets masking: runtime tokens, short PINs and CVCs, payment fields in the browser and screenshots | ✅ Done on main ([416c95a](https://github.com/desquerteur/Autark-Plus/commit/416c95a0)) | [#91](https://github.com/desquerteur/Autark-Plus/issues/91) |
-| Chat: agent messages no longer get lost; the open chat catches up after a reconnect | ✅ Done on main ([21fd071](https://github.com/desquerteur/Autark-Plus/commit/21fd071b)) | [#94](https://github.com/desquerteur/Autark-Plus/issues/94), [#92](https://github.com/desquerteur/Autark-Plus/issues/92) |
-| MCP: tool calls stay reliable under load (`/mcp` and the ACP proxy close each connection) | ✅ Done on main ([d055b21](https://github.com/desquerteur/Autark-Plus/commit/d055b21e)) | [#96](https://github.com/desquerteur/Autark-Plus/issues/96) |
-| Two companies on one PC each keep their own peer port; a call for the other company is refused | ✅ Done on main ([0cd0737](https://github.com/desquerteur/Autark-Plus/commit/0cd07376)) | [#93](https://github.com/desquerteur/Autark-Plus/issues/93) |
-| Android: *Forget this phone* revokes it on the PC and wipes the company's data on the phone | ✅ Done on main ([45911d6](https://github.com/desquerteur/Autark-Plus/commit/45911d60)) | [#95](https://github.com/desquerteur/Autark-Plus/issues/95) |
-| Delete guard: `files.delete` keeps data folders; recursive deletes in the shell are checked first | ✅ Done on main ([058173a](https://github.com/desquerteur/Autark-Plus/commit/058173a8)) | [#90](https://github.com/desquerteur/Autark-Plus/issues/90) |
-| Calls: "AI-generated voice" notice on the call view, ring notices and the Android call notice | ✅ Done on main ([2964d16](https://github.com/desquerteur/Autark-Plus/commit/2964d166)) | [#89](https://github.com/desquerteur/Autark-Plus/issues/89) |
-| CLI updates: a warning after an update to a version that is not on the verified list | ✅ Done on main ([0da8c91](https://github.com/desquerteur/Autark-Plus/commit/0da8c916)) | [#97](https://github.com/desquerteur/Autark-Plus/issues/97) |
-| Approvals between PCs: an approval reaches the other PC; `devices.list` shows each PC's mode | ✅ Done on main ([c49be09](https://github.com/desquerteur/Autark-Plus/commit/c49be094)) | [#98](https://github.com/desquerteur/Autark-Plus/issues/98) |
+| Secrets masking: runtime tokens, short PINs and CVCs, payment fields in the browser and screenshots | ✅ Done in 0.4.1 ([416c95a](https://github.com/desquerteur/Autark-Plus/commit/416c95a0)) | [#91](https://github.com/desquerteur/Autark-Plus/issues/91) |
+| Chat: agent messages no longer get lost; the open chat catches up after a reconnect | ✅ Done in 0.4.1 ([21fd071](https://github.com/desquerteur/Autark-Plus/commit/21fd071b)) | [#94](https://github.com/desquerteur/Autark-Plus/issues/94), [#92](https://github.com/desquerteur/Autark-Plus/issues/92) |
+| MCP: tool calls stay reliable under load (`/mcp` and the ACP proxy close each connection) | ✅ Done in 0.4.1 ([d055b21](https://github.com/desquerteur/Autark-Plus/commit/d055b21e)) | [#96](https://github.com/desquerteur/Autark-Plus/issues/96) |
+| Two companies on one PC each keep their own peer port; a call for the other company is refused | ✅ Done in 0.4.1 ([0cd0737](https://github.com/desquerteur/Autark-Plus/commit/0cd07376)) | [#93](https://github.com/desquerteur/Autark-Plus/issues/93) |
+| Android: *Forget this phone* revokes it on the PC and wipes the company's data on the phone | ✅ Done in 0.4.1 ([45911d6](https://github.com/desquerteur/Autark-Plus/commit/45911d60)) | [#95](https://github.com/desquerteur/Autark-Plus/issues/95) |
+| Delete guard: `files.delete` keeps data folders; recursive deletes in the shell are checked first | ✅ Done in 0.4.1 ([058173a](https://github.com/desquerteur/Autark-Plus/commit/058173a8)) | [#90](https://github.com/desquerteur/Autark-Plus/issues/90) |
+| Calls: "AI-generated voice" notice on the call view, ring notices and the Android call notice | ✅ Done in 0.4.1 ([2964d16](https://github.com/desquerteur/Autark-Plus/commit/2964d166)) | [#89](https://github.com/desquerteur/Autark-Plus/issues/89) |
+| CLI updates: a warning after an update to a version that is not on the verified list | ✅ Done in 0.4.1 ([0da8c91](https://github.com/desquerteur/Autark-Plus/commit/0da8c916)) | [#97](https://github.com/desquerteur/Autark-Plus/issues/97) |
+| Approvals between PCs: an approval reaches the other PC; `devices.list` shows each PC's mode | ✅ Done in 0.4.1 ([c49be09](https://github.com/desquerteur/Autark-Plus/commit/c49be094)) | [#98](https://github.com/desquerteur/Autark-Plus/issues/98) |
 
 **Later (optional)**
 
@@ -302,7 +302,7 @@ fails without it. They ship with the release after 0.4.0. The rest is optional a
 
 | Planned | Status | Issue | Upstream |
 | --- | --- | --- | --- |
-| Reminders from Schedules show up in My day | ✅ Done on main | [#34](https://github.com/desquerteur/Autark-Plus/issues/34), [6757333](https://github.com/desquerteur/Autark-Plus/commit/6757333) | [#23](https://github.com/teydra/OpenAutark/issues/23) (in Schedules) |
+| Reminders from Schedules show up in My day | ✅ Done in 0.4.1 | [#34](https://github.com/desquerteur/Autark-Plus/issues/34), [6757333](https://github.com/desquerteur/Autark-Plus/commit/6757333) | [#23](https://github.com/teydra/OpenAutark/issues/23) (in Schedules) |
 | One fallback chain: used-up account and declining model in one ordered list | 🗓️ Planned (upstream merge is in) | [#35](https://github.com/desquerteur/Autark-Plus/issues/35) | [#11](https://github.com/teydra/OpenAutark/issues/11) (in Accounts) |
 | Graphical live view of what every agent is doing (agent-office style) | 🗓️ Planned, on hold until approved | [#12](https://github.com/desquerteur/Autark-Plus/issues/12) | Not proposed: on hold |
 | Fix the 22 failing Electron window tests | 🔄 In progress | [#27](https://github.com/desquerteur/Autark-Plus/issues/27) | Not proposed: our own test setup |
@@ -529,15 +529,14 @@ opened chats, work, my day, team, projects, settings, models, skills and updates
 
 ## Open points
 
-What is not finished or not proven, as of 0.4.0 and `main` on 27 November 2026. The planned work is in the
+What is not finished or not proven, as of 0.4.1 (4 December 2026). The planned work is in the
 [feature matrix](#4-autark-plus-extras-still-planned) and the [issues](https://github.com/desquerteur/Autark-Plus/issues).
 
-- **The original's 0.3.6 – 0.3.16 is on `main` but not released yet.** It ships with the release after 0.4.0 ([section 3](#3-original-features-still-missing-or-planned)).
-- **22 window tests fail** on the release PC. These are test-only failures ([#27](https://github.com/desquerteur/Autark-Plus/issues/27), [report](docs/TEST_RESULTS.md#still-open-22-failing-ui-window-tests-not-fixed)).
-- **Headless Linux has not run on a real Linux host.** Only the start, pairing and the script's syntax were tested, on Windows ([#36](https://github.com/desquerteur/Autark-Plus/issues/36), [page](docs/LINUX_HEADLESS.md#what-was-not-tested)).
+- **Some Electron window tests still fail** on the release PC. These are test-only failures ([#27](https://github.com/desquerteur/Autark-Plus/issues/27), [report](docs/TEST_RESULTS.md#still-open-22-failing-ui-window-tests-not-fixed)).
+- **Headless Linux has not run on a real Linux host.** The full install, start, pairing, update and removal pass in fresh Debian 12, Debian 13 and Ubuntu 24.04 x64 containers; native ARM64, a real Proxmox host and phone pairing are still open ([#36](https://github.com/desquerteur/Autark-Plus/issues/36), [page](docs/LINUX_HEADLESS.md#what-was-not-tested)).
 - **No feedback receiver** is configured. In-app reports go to GitHub issues through *Report issue* instead.
 - **Installers are unsigned** ([#31](https://github.com/desquerteur/Autark-Plus/issues/31)), so Windows SmartScreen asks once (see [Installing](#installing)). The macOS apps (since 0.4.0) are ad-hoc signed without Apple notarization and **have not been started on a real Mac yet** ([#32](https://github.com/desquerteur/Autark-Plus/issues/32)).
-- **0.3.8 does not install updates by itself.** Install 0.4.0 once by hand; from 0.3.10 on, updates install by themselves ([#1](https://github.com/desquerteur/Autark-Plus/issues/1)).
+- **0.3.8 does not install updates by itself.** Install 0.4.1 once by hand; from 0.3.10 on, updates install by themselves ([#1](https://github.com/desquerteur/Autark-Plus/issues/1)).
 - **Switching from the original app is rough.** The original's uninstaller can fail and its newer data schema cannot be opened here (see the box under [Installing](#installing)).
 - **Not run:** live provider tests (they cost money), lint.
 
