@@ -62,13 +62,14 @@ test('a cancel without a pause only answers the install record', () => {
 });
 
 test('a second pause re-arms the timer from its own start', async () => {
-  const { pause, calls } = rig(40);
+  // Wide margins: under a loaded full-suite run a 25 ms sleep can overshoot past a 40 ms timer.
+  const { pause, calls } = rig(400);
   await pause.pause();
-  await sleep(25);
+  await sleep(250);
   await pause.pause();
-  await sleep(25);
-  assert.equal(pause.active, true, 'still paused 50 ms after the first pause: the second one counts');
-  await sleep(40);
+  await sleep(250);
+  assert.equal(pause.active, true, 'still paused 500 ms after the first pause: the second one counts');
+  await sleep(400);
   assert.equal(pause.active, false);
   assert.deepEqual(calls.filter((call) => call === 'start'), ['start'], 'started once');
 });

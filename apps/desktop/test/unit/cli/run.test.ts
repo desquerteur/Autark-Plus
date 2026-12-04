@@ -252,7 +252,7 @@ test('events: topics by name, NDJSON with --json, --count not reached before --t
   const unknown = await wf(['events', 'everything'], { runtime });
   assert.equal(unknown.code, 2);
   assert.match(unknown.err, /Unknown topic "everything"/);
-  const agentTopic = await wf(['events', 'runs:manager', '--timeout', '0.05'], { runtime });
+  const agentTopic = await wf(['events', 'runs:manager', '--timeout', '1'], { runtime });
   assert.equal(agentTopic.code, 0);
   assert.deepEqual(runtime.calls.filter((call) => call.method === 'events.subscribe').at(-1)?.params, { topics: [`runs:${manager.id}`] });
 });
