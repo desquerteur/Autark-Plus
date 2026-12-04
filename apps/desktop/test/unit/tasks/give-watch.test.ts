@@ -116,6 +116,31 @@ test('"team" with no decision model: the giver keeps it when no manager exists',
   assert.equal(out.owner, 'me');
 });
 
+test('"team" with the decision model: it sees who is free right now; a paused colleague is no choice (#53 wave B, upstream bfb92c6c)', async () => {
+  const asked: Array<{ question: string; options: string[] }> = [];
+  const decisions = {
+    available: () => true,
+    decide: async (request: { question: string; options: string[] }) => {
+      asked.push(request);
+      return { choice: request.options.find((option) => option.startsWith('Mara')), confidence: 0.9, by: 'test' };
+    },
+  };
+  const h = harness({ decisions: decisions as never });
+  h.org.add(agent('ag_ida', 'Ida', { role: 'QA' }));
+  h.org.add(agent('ag_jonas', 'Jonas', { role: 'Dev', status: 'working' }));
+  h.org.add(agent('ag_mara', 'Mara', { role: 'Dev' }));
+  h.org.add(agent('ag_paul', 'Paul', { role: 'Dev', status: 'paused' }));
+  h.org.add(agent('ag_rita', 'Rita', { role: 'Dev', status: 'error' }));
+  const chat = h.chats.create({ agentIds: ['ag_ida'], createdBy: HUMAN_ID });
+  const ctx: ToolContext = { agent: h.org.get('ag_ida')!, runId: 'run_1', conversationId: chat.id, mode: 'general', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} };
+  const out = await taskTools.find((tool) => tool.name === 'tasks.create')!.run({ title: 'Login-Bug beheben', to: 'team' } as never, ctx);
+  const result = JSON.parse(String((out.content[0] as { text?: string }).text));
+  assert.match(String(result.owner), /Mara/);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0].options, ['Jonas (Dev) · 0 open · busy right now', 'Mara (Dev) · 0 open · free', 'Rita (Dev) · 0 open · not running right now'], 'never the giver, never a paused colleague');
+  assert.match(asked[0].question, /a free one before a busy one/);
+});
+
 test('the watcher: a due look wakes its agent once under the task key and sets the look forward', () => {
   const h = setup();
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Wochenbericht', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida' });
