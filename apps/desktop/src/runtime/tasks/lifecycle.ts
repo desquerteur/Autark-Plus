@@ -23,6 +23,7 @@ import { dropTimers } from './timers.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { TaskVerification } from './verification.ts';
 import { waitsEnded } from './depends.ts';
+import { itemEnded } from './checklist.ts';
 import { nameOf, tell, tellGiven } from './give.ts';
 import { giverOf } from './next.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
@@ -76,6 +77,7 @@ export class TaskLifecycle {
     if (answered && task.parentId) endWaitOn(this.t, this.t.repo.get(task.parentId), task, by); // the asked person's answer ends the wait on them
     this.tellGiver(task, by, told ? this.parentOwner(task) : undefined);
     waitsEnded(this.t, task, task.status === 'dropped' ? 'dropped' : 'done', answered ? task.createdBy : undefined);
+    itemEnded(this.t, task); // #53 wave B: a handed-over plan point is ticked with its task (checklist.ts)
     if (task.parentId) { const parent = this.t.repo.get(task.parentId); if (parent) this.t.emit(parent); }
     if (task.status === 'done') this.verification.start(task, by);
   }

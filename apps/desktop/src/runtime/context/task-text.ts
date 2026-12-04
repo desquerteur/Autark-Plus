@@ -13,7 +13,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isFinished, isPaused, type Schedule, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { planProgress } from '../../shared/model/task-plan.ts';
+import { planProgress, readChecklist, type ChecklistItem } from '../../shared/model/task-plan.ts';
 import { dueText } from './time.ts';
 import { movedAt } from '../../shared/model/task-stuck.ts';
 import { attachmentLines } from './render.ts';
@@ -83,6 +83,12 @@ export function taskAge(task: Pick<Task, 'status' | 'ledger' | 'startedAt' | 'cr
   return isFinished(task.status) ? created : `${created} · Idle since ${dueText(movedAt(task), zone, now)}`;
 }
 
+/** One plan point as the agent reads it: "p2 ☐ Upload · Ben's, task_…" – its id is what tasks.update handOver names. */
+export function checklistLine(item: ChecklistItem, nameOf: (id: string) => string): string {
+  const handed = item.owner || item.taskId ? ` · ${item.owner ? `${nameOf(item.owner)}'s` : 'handed over'}${item.taskId ? `, ${item.taskId}` : ''}` : '';
+  return `${item.id} ${item.done ? '✓' : '☐'} ${excerpt(item.text, 300)}${handed}`;
+}
+
 /** One task as a line:"- task_… · open · due 14 Nov 09:00 · Title · I look again …"; `owner`: whose it is, when not mine. */
 export function taskLine(task: TaskView, names: NoteNames, now: number, options: { owner?: boolean; mine?: string; age?: boolean } = {}): string {
   const parts = [task.id];
@@ -120,8 +126,8 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.notes.trim()) lines.push(`Notes:\n${task.notes.trim()}`);
   const files = fileLines(services, task, zone, now);
   if (files.length) lines.push(`Files:\n${files.join('\n')}`);
-  const plan = task.ledger.plan ?? [];
-  if (plan.length) lines.push(`Plan: ${planSummary(task, 300)}\n${plan.slice(0, 20).map((line) => excerpt(line, 300)).join('\n')}`);
+  const items = readChecklist(task.ledger);
+  if (items.length) lines.push(`Plan: ${planSummary(task, 300)}\n${items.slice(0, 20).map((item) => checklistLine(item, (who) => names.nameOf(who))).join('\n')}`);
   const facts = (task.ledger.facts ?? []).slice(-MAX_FACTS);
   if (facts.length) lines.push(`Facts:\n${facts.map((fact) => `- ${excerpt(fact, 300)}`).join('\n')}`);
   const pieces = task.steps;

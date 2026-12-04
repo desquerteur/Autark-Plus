@@ -148,3 +148,4 @@ screen's look changes.
 - The task detail's plan is a checklist: a 12px `--muted` tabular summary line ("☑ 1/3 · next point", one line, ellipsized), then one native checkbox per point. No new colour, font or image.
 - Points: 8px gap between box and text, 2px row padding, text in `--secondary`, wraps anywhere (long paths). A done point is `--muted` and struck through.
 - Touch (`pointer: coarse`): each row is at least 44px high, box centred. Finished tasks show the boxes disabled; the person only ticks – the agents add, remove and order points.
+- Piece 2 (upstream 163e680d): a point handed over shows a pill after its text – 12px `--muted` text, 1px `--line` outline, fully rounded, 6px side padding: "<owner> · <state of its task>". It opens that task; hover lifts it to `--secondary`. While that task runs, the point's box is disabled ("Ticked when its task is done"). Touch: the pill is at least 32px high. No new colour, font or image.

@@ -34,6 +34,8 @@ import { applyUndo, recordChange, undoable } from './changes.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import { setTaskRoute } from '../agents/next-route.ts';
 import '../contracts/people.ts';
+import { checklistLedger, readChecklist, readPlan, settleItems, type PlanItem } from '../../shared/model/task-plan.ts';
+import { handOverItem } from './checklist.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
   & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'agentCore'>>; // agentCore: AF-026 (tasks/give.ts)
@@ -43,7 +45,7 @@ export type WaitInput = Omit<TaskWait, 'since'>;
 
 /** What update() takes: the fields, a wait (status 'waiting' + waitingOn) or its end (status 'open'), the plan and a fact. */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'dueAt' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status'>>
-  & Partial<Pick<Task, DayPatchField>> & { waitingOn?: WaitInput; plan?: string[]; fact?: string; facts?: string[]; doneCount?: number };
+  & Partial<Pick<Task, DayPatchField>> & { waitingOn?: WaitInput; plan?: string[]; checklist?: PlanItem[]; fact?: string; facts?: string[]; doneCount?: number };
 
 /** What finish() takes. */
 export interface FinishInput {
@@ -134,7 +136,13 @@ export class TaskServiceImpl implements TaskService {
       for (const key of Object.keys(patch)) if (FIELDS.has(key)) fields[key] = (patch as Record<string, unknown>)[key];
       // #53 wave B (upstream 7e188000): rewording the task is real movement, a technical row update is not.
       let moved = draft.notes !== current.notes || draft.title !== current.title || draft.doneWhen !== current.doneWhen;
-      if (patch.plan !== undefined) { draft.ledger = { ...draft.ledger, plan: patch.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) }; moved = true; }
+      // #53 wave B piece 2: lines (a person's edit, an agent's plan) keep the ids, owners and tasks of the points with their words
+      if (patch.checklist !== undefined || patch.plan !== undefined) {
+        const items = settleItems(patch.checklist ?? readPlan(patch.plan!.map((line) => line.trim()).filter(Boolean)), readChecklist(current.ledger));
+        draft.ledger = { ...draft.ledger, ...checklistLedger(items) };
+        if (!items.length) { delete draft.ledger.checklist; delete draft.ledger.plan; }
+        moved = true;
+      }
       if (patch.fact?.trim()) {
         const fact = patch.fact.trim();
         draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []).filter((item) => item !== fact), fact].slice(-20) };
@@ -257,6 +265,9 @@ export class TaskServiceImpl implements TaskService {
   stopRepeating(id: string, by: string): TaskView { return this.human.stopRepeating(id, by); }
 
   // ------------------------------------------------------------- shared internals
+
+  /** #53 wave B piece 2: hands plan point `itemId` to `to` – a linked child task, ticked there when done (tasks/checklist.ts). */
+  handOverItem(id: string, itemId: string, to: string, by: string, options: { givenIn?: string } = {}): Promise<TaskView> { return handOverItem(this, id, itemId, to, by, options); }
 
   require(id: string): Task {
     const task = this.repo.get(id);

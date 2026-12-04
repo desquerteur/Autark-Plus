@@ -27,6 +27,7 @@ import { nextLook } from './next.ts';
 import { dayFieldsOf } from './patch-fields.ts';
 import { taskSpace } from './space.ts';
 import { applyDepends, checkDepends } from './depends.ts';
+import { checklistLedger } from '../../shared/model/task-plan.ts';
 
 /** `anchorWith` (task center): who posts the anchor message and its files – the Inbox anchor of an agent's
  *  tasks.submit is the system's (the agent is no member there), a quick task's anchor carries its attachments,
@@ -110,7 +111,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const task: Task = {
     id: newId('task', now), title: input.title.trim(), notes: input.notes ?? '',
     status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
-    ledger: { movedAt: now, ...(input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}), ...(input.givenIn && input.givenIn !== input.conversationId ? { givenIn: input.givenIn } : {}) },
+    ledger: { movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}), ...(input.item ? { item: { ...input.item } } : {}), ...(input.givenIn && input.givenIn !== input.conversationId ? { givenIn: input.givenIn } : {}) },
     sort: now, rev: 0, createdAt: now, updatedAt: now,
   };
   if (conversationId) {

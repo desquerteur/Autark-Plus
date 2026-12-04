@@ -50,8 +50,16 @@ export interface TaskChange {
 }
 
 /** What a task keeps across turns and owners (the ledger column: one JSON container, read as it is by older PCs too). */
+/**
+ * One plan point with its id (#53 wave B piece 2): its words, its tick, and – once handed over – who does it and the
+ * linked task (a child via parentId) that ticks it when done (shared/model/task-plan.ts; runtime/tasks/checklist.ts).
+ */
+export interface ChecklistItem { id: string; text: string; done: boolean; owner?: string; taskId?: string }
+
 export interface TaskLedger {
-  plan?: string[]; // the steps, "✓ " before a done one (tasks.update plan)
+  plan?: string[]; // the steps, "✓ " before a done one (tasks.update plan) – kept in step with checklist for older PCs
+  checklist?: ChecklistItem[]; // the same steps with ids, owners and linked tasks (read through task-plan.ts readChecklist)
+  item?: { of: string; id: string }; // this task is plan point `id` of task `of`, handed over (its end ticks it there)
   facts?: string[]; // lines learned or decided, kept for whoever works on it next
   stalls?: number; // turns in a row that did not move it (the retry pause doubles)
   movedAt?: number; // its last real move: a status change, a new plan or fact, a give, a finished piece, a turn that moved it
@@ -145,6 +153,8 @@ export interface CreateTaskInput {
   title: string;
   notes?: string;
   plan?: string[];
+  checklist?: ChecklistItem[]; // runtime only – the plan with ids, owners and linked tasks (plan follows from it)
+  item?: { of: string; id: string }; // runtime only – the plan point this task is (runtime/tasks/checklist.ts)
   givenIn?: string; // runtime only – the giving agent turn's chat (TaskLedger.givenIn)
   assigneeKind?: AssigneeKind;
   assigneeId?: string;

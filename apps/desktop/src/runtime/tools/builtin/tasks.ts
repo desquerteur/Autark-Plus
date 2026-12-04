@@ -208,6 +208,7 @@ const giveTool = defineTool<{ taskId?: string; to: string; note?: string; effort
 type UpdateArgs = {
   taskId?: string; status?: 'open' | 'waiting'; on?: 'who' | 'task' | 'outside'; who?: string; why?: string; until?: string; plan?: string[]; fact?: string;
   title?: string; notes?: string; doneWhen?: string; dueAt?: string; priority?: number; dependsOn?: string[]; rev?: number;
+  handOver?: Array<{ item: string; to: string }>;
 };
 
 const updateTool = defineTool<UpdateArgs>({
@@ -228,6 +229,7 @@ const updateTool = defineTool<UpdateArgs>({
       dueAt: { ...WHEN_PROPERTY, description: `A date the world sets; for a person, when they do it. ${String(WHEN_PROPERTY.description)}` }, priority: { type: 'integer', minimum: 0, maximum: 2 },
       dependsOn: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The tasks it comes after; it replaces the list.' },
       rev: { type: 'integer', description: 'The rev I read; a newer change wins and I read it again.' },
+      handOver: { type: 'array', maxItems: 20, description: 'Plan points to hand over, by the id tasks.get shows (p1 …): each becomes the receiver\'s own task under this one and is ticked here when it is done.', items: { type: 'object', additionalProperties: false, required: ['item', 'to'], properties: { item: { type: 'string', maxLength: 20 }, to: { type: 'string', maxLength: 120, description: 'A colleague by name or id, or "human" for the person.' } } } },
     },
     additionalProperties: false,
   },
@@ -260,8 +262,16 @@ const updateTool = defineTool<UpdateArgs>({
       patch.status = 'waiting';
       patch.waitingOn = { on, why, ...(who ? { who } : {}), ...(on === 'task' ? { ids: [args.who!] } : {}), ...(until.at !== undefined ? { until: until.at } : {}) };
     } else if (args.status === 'open') patch.status = 'open';
-    const view = Object.keys(patch).length ? ctx.services.tasks.update(current.id, patch, ctx.agent.id, args.rev) : current;
-    return answer(ctx, view, { rev: view.rev });
+    let view = Object.keys(patch).length ? ctx.services.tasks.update(current.id, patch, ctx.agent.id, args.rev) : current;
+    // #53 wave B piece 2: plan points handed over become linked tasks of their own (tasks/checklist.ts)
+    const notHanded: string[] = [];
+    for (const { item, to } of args.handOver ?? []) {
+      const who = receiverOf(ctx, to);
+      if (typeof who !== 'string') { notHanded.push(`${item}: ${who.refused}`); continue; }
+      try { await ctx.services.tasks.handOverItem(view.id, item, who, ctx.agent.id, ctx.conversationId ? { givenIn: ctx.conversationId } : {}); } catch (error) { notHanded.push(`${item}: ${error instanceof Error ? error.message : String(error)}`); }
+    }
+    if (args.handOver?.length) view = requireTask(ctx, view.id);
+    return answer(ctx, view, { rev: view.rev, ...(notHanded.length ? { notHandedOver: notHanded } : {}) });
   },
 });
 

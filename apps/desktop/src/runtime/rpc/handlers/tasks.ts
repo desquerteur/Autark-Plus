@@ -163,6 +163,14 @@ export function register(table: HandlerTable): void {
   }, TODO);
   table.add('tasks.finish', (params, ctx) => finish(params, ctx), TODO);
   table.add('tasks.reorder', (params, ctx) => reorder(params, ctx), TASKS);
+  // #53 wave B piece 2: the person hands a plan point over – a linked task of its own (tasks/checklist.ts)
+  table.add('tasks.handOverItem', async (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['id', 'itemId', 'to']);
+    const task = taskOrThrow(ctx.services, id(o));
+    await ctx.services.tasks.handOverItem(task.id, text(o, 'itemId', { max: 20 }), text(o, 'to', { max: 120 }), HUMAN_ID);
+    return taskOrThrow(ctx.services, task.id);
+  }, TASKS);
   table.add('tasks.delete', (params, ctx) => {
     ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
     return { ok: true };

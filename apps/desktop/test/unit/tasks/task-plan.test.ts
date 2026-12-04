@@ -49,7 +49,7 @@ test('create and update carry the plan; list, get and "## My tasks" show the che
   const out = await h.run('tasks.create', { title: 'Publish update', to: 'me', plan: ['✓ Review copy', 'Upload', 'Announce'] });
   const id = String(out.taskId);
   assert.match(await h.text('tasks.list', {}), new RegExp(`${id} · .*Publish update · ☑ 1/3 · Next: Upload`));
-  assert.match(await h.text('tasks.get', { taskId: id }), /Plan: ☑ 1\/3 · Next: Upload\n✓ Review copy\nUpload\nAnnounce/);
+  assert.match(await h.text('tasks.get', { taskId: id }), /Plan: ☑ 1\/3 · Next: Upload\np1 ✓ Review copy\np2 ☐ Upload\np3 ☐ Announce/); // piece 2: each point with its id
   const live = buildVolatile(h.services as RuntimeServices, { agent: h.org.get('ag_ida')!, route: {} as never });
   assert.match(live, /Publish update · ☑ 1\/3 · Next: Upload/);
 

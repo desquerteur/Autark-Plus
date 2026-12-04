@@ -192,6 +192,8 @@ export interface TaskService {
   pause(id: string, by: string): TaskView;
   /** Ends a pause: open again, its owner goes on. */
   resume(id: string, by: string): TaskView;
+  /** #53 wave B piece 2: hands plan point `itemId` of task `id` to `to` – a linked child task, ticked there when done (tasks/checklist.ts). */
+  handOverItem(id: string, itemId: string, to: string, by: string, options?: { givenIn?: string }): Promise<TaskView>;
 }
 
 /** The follow-up of each turn of an owner on its task, and the start (tasks/watch.ts – the watcher). */
