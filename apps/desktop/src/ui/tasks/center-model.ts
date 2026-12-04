@@ -19,6 +19,7 @@ import { plainPreview } from '../lib/format.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { waitingLine } from './waiting.ts';
 import { ownerOf } from './work-model.ts';
+import { planProgress } from '../../shared/model/task-plan.ts';
 
 /** Where the person's own items go (B-041): the line a route, a recipient and an intake part show. */
 export const TO_MY_DAY = `→ ${DESTINATIONS.day}`;
@@ -150,7 +151,7 @@ export function progressLine(task: Pick<TaskView, 'assigneeKind' | 'assigneeId' 
   const next = task.steps?.slice().sort((a, b) => a.sort - b.sort || a.createdAt - b.createdAt)
     .find((step) => step.status !== 'done' && step.status !== 'dropped');
   if (next) return `Next: ${plainPreview(next.title, 80)}`;
-  const line = task.ledger?.plan?.find((item) => !item.startsWith('✓'));
+  const line = planProgress(task.ledger?.plan).next;
   if (line) return `Next: ${plainPreview(line, 80)}`;
   const report = latestReport(task);
   return report ? plainPreview(report, 90) : null;

@@ -24,6 +24,7 @@ import { NotesClamp, ProgressBar, StatusGlyph } from './parts.tsx';
 import { StepList } from './StepList.tsx';
 import { ResultView } from './ResultView.tsx';
 import { TitleField } from './TaskFields.tsx';
+import { TaskPlan } from './TaskPlan.tsx';
 import { useTask } from './task-cache.ts';
 import { canOpenChat, openTaskInChat, selectTask } from './jump.ts';
 import { nextLookLine, stateLine } from './waiting.ts';
@@ -75,11 +76,7 @@ export function TaskDetail(props: { taskId: string; onClose: () => void; onOpen?
             </span>
           </div>
           <NotesClamp text={task.notes} />
-          {(task.ledger.plan?.length ?? 0) > 0 && (
-            <ul class="task-plan" aria-label="Plan">
-              {task.ledger.plan!.map((line, index) => <li key={index} class={line.startsWith('✓') ? 'done' : undefined}>{line}</li>)}
-            </ul>
-          )}
+          <TaskPlan task={task} />
           {task.widget && ownerOf(task).kind === 'human' && !isFinished(task.status) && (
             <div class="task-detail-widget">
               <AskBlock block={task.widget} target={askTargetOf(task)} bare authorId={task.createdBy} />

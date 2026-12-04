@@ -143,3 +143,8 @@ screen's look changes.
 - Agent job's existing Agent select gains ?Team - Autark picks the owner?; Reminder stays single-agent. No new color, font, spacing or asset: the existing select and schedule hint styles apply. Existing jobs keep their chosen owner; team jobs read Team in the detail subtitle.
 - Successful message history rows gain ?Open chat? alongside the existing task-link behavior for routines/reminders. Only chats present in the session's visible chat map with chats.get capability get a link. Failed/skipped/ended rows have no chat link.
 - Chat/task links share text-button styling, 12px font and auto left margin; the existing history flex-wrap, 4px/12px gaps and phone padding keep rows within 360px. Existing text/focus/theme tokens are unchanged.
+
+## Task plan as a checklist (#53 wave B, upstream 42ff5394) – `src/ui/tasks/TaskPlan.tsx`, `src/ui/styles/tasks.css`
+- The task detail's plan is a checklist: a 12px `--muted` tabular summary line ("☑ 1/3 · next point", one line, ellipsized), then one native checkbox per point. No new colour, font or image.
+- Points: 8px gap between box and text, 2px row padding, text in `--secondary`, wraps anywhere (long paths). A done point is `--muted` and struck through.
+- Touch (`pointer: coarse`): each row is at least 44px high, box centred. Finished tasks show the boxes disabled; the person only ticks – the agents add, remove and order points.

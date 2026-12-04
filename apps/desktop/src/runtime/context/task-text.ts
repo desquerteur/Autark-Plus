@@ -4,7 +4,8 @@
 // plans it), who gave it, what it is part of (the parent's id first), done-when, notes (whole – they are bounded where
 // they are written), files with their place, the plan with ✓, facts, its pieces with owner and state, and the result.
 // Times in the live part's one absolute form (time.ts dueText).
-// #53: a quest's line adds its checklist and next note (questWords).
+// #53: a quest's line adds its checklist and next note (questWords); any task's line and body its plan progress
+// ("☑ 1/3 · Next: …", planSummary – a "✓ " line is done, shared/model/task-plan.ts).
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
 // Never: claims verification the task row does not record, or counts turns.
 
@@ -12,6 +13,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isFinished, isPaused, type Schedule, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { planProgress } from '../../shared/model/task-plan.ts';
 import { dueText } from './time.ts';
 import { attachmentLines } from './render.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/next.ts';
@@ -66,7 +68,14 @@ export function nextWords(task: Pick<Task, 'status' | 'waitingOn' | 'nextAt' | '
   return again || 'nothing planned';
 }
 
-/** One task as a line: "- task_… · open · due 14 Nov 09:00 · Title · I look again …"; `owner`: whose it is, when not mine. */
+/** #53 wave B (upstream 42ff5394): the plan as a checklist in a few words – "☑ 1/3 · Next: Upload"; nothing without
+ * one. Named plan, not checklist: in Plus a quest's "checklist" counts its steps (questWords). */
+export function planSummary(task: Pick<Task, 'ledger'>, nextLimit = 100): string | undefined {
+  const { done, total, next } = planProgress(task.ledger.plan);
+  return total ? `☑ ${done}/${total}${next ? ` · Next: ${excerpt(next, nextLimit)}` : ''}` : undefined;
+}
+
+/** One task as a line:"- task_… · open · due 14 Nov 09:00 · Title · I look again …"; `owner`: whose it is, when not mine. */
 export function taskLine(task: TaskView, names: NoteNames, now: number, options: { owner?: boolean; mine?: string } = {}): string {
   const parts = [task.id];
   if (options.owner && task.assigneeId !== options.mine) parts.push(names.nameOf(task.assigneeId ?? HUMAN_ID));
@@ -75,6 +84,8 @@ export function taskLine(task: TaskView, names: NoteNames, now: number, options:
   if (task.priority > 0) parts.push(task.priority === 2 ? 'urgent' : 'high priority');
   parts.push(excerpt(task.title, 120));
   if (task.parentId) parts.push(`piece of ${task.parentId}`);
+  const plan = planSummary(task);
+  if (plan) parts.push(plan);
   const next = nextWords(task, names, now);
   if (next) parts.push(next);
   return `- ${parts.join(' · ')}`;
@@ -101,7 +112,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   const files = fileLines(services, task, zone, now);
   if (files.length) lines.push(`Files:\n${files.join('\n')}`);
   const plan = task.ledger.plan ?? [];
-  if (plan.length) lines.push(`Plan (${plan.filter((line) => line.startsWith('✓')).length}/${plan.length}):\n${plan.slice(0, 20).map((line) => excerpt(line, 300)).join('\n')}`);
+  if (plan.length) lines.push(`Plan: ${planSummary(task, 300)}\n${plan.slice(0, 20).map((line) => excerpt(line, 300)).join('\n')}`);
   const facts = (task.ledger.facts ?? []).slice(-MAX_FACTS);
   if (facts.length) lines.push(`Facts:\n${facts.map((fact) => `- ${excerpt(fact, 300)}`).join('\n')}`);
   const pieces = task.steps;
