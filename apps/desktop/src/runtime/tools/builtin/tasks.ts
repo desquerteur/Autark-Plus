@@ -28,6 +28,7 @@ import { nameOf } from '../../tasks/give.ts';
 import { approveNotes, normalizeAskWidget } from '../../tasks/widgets.ts';
 import { askTarget } from '../../people/ask-target.ts';
 import { placeOnMyDay } from './calendar.ts';
+import { similarOpen } from '../../tasks/similar.ts';
 import { profileZone } from '../../calendar/service.ts';
 
 /** How deep work may be given on below a task (a piece of a piece of a piece) – the guard against endless chains. */
@@ -170,7 +171,13 @@ const createTool = defineTool<CreateArgs>({
     }, to, route ? { route } : {});
     // The person's own to-do with a time or an estimate goes into their calendar now (dueAt is when they do it).
     const placed = to === HUMAN_ID && (due.at !== undefined || args.estimateMin) ? placeOnMyDay(ctx, task.id, due.at, args.estimateMin) : undefined;
-    return answer(ctx, task, { ...(placed?.when ? { calendar: placed.when } : {}), ...(placed?.note ? { calendarNote: placed.note } : {}) });
+    // #53 wave B (upstream 7c0de77d): close open work of the same owner or quest is a hint, never a block.
+    const hit = similarOpen(ctx.services, task);
+    const hitOwner = hit ? (hit.assigneeId ? nameOf(ctx.services, hit.assigneeId) : 'unassigned') : '';
+    return answer(ctx, task, {
+      ...(placed?.when ? { calendar: placed.when } : {}), ...(placed?.note ? { calendarNote: placed.note } : {}),
+      ...(hit ? { similar: `Similar open: ${hit.id} ‘${clip(hit.title, 120)}’ (${hitOwner}). If it is the same work, add a plan point there instead.` } : {}),
+    });
   },
 });
 
