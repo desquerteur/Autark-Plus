@@ -195,3 +195,29 @@ test('the switch line: until today, another day, unknown; the model named when i
   assert.equal(switchedText({ to: 'Codex', model: 'GPT-6.1 Sol', from: 'Claude 1', problem: 'signed_out', now }), 'Switched to GPT-6.1 Sol on Codex – Claude 1 is signed out.');
   assert.equal(switchedText({ to: 'Claude 2', from: 'Claude 1', problem: 'limit', until: now - 1, now }), 'Switched to Claude 2 – Claude 1 is used up.');
 });
+
+// ------------------------------------------------------------------ #35: one chain with upstream's declining-model skip
+
+test('#35 one chain: used up → the next entry declines → the third entry runs; the declining account stays for another model', async () => {
+  const { h, route } = await userSetup();
+  h.settings.update({ routing: { fallbacks: { work: [
+    { account: 'acc_fritz2' }, // entry 2: the same model (Opus) on the second plan
+    { account: 'acc_codex', model: 'codex:gpt-6.1-sol' }, // entry 3
+    { account: 'acc_fritz2', model: 'claude:claude-haiku-5-5' }, // entry 4: the declining plan with another model
+  ] } } } as never);
+  h.accounts.upsert({ ...h.accounts.get('acc_claude')!, limits: usedUp(T0 + HOUR) }, false);
+  const second = await route();
+  assert.deepEqual([second.accountId, second.modelId], ['acc_fritz2', OPUS], 'fritz1 used up: the order\'s first step');
+  // Opus declines on fritz2: the turn excludes the model (not fritz2) – the order goes on with its next step.
+  const third = await route(['acc_claude', OPUS]);
+  assert.deepEqual([third.accountId, third.modelId], ['acc_codex', 'codex:gpt-6.1-sol']);
+  assert.match(third.reason, /fallback order in Settings \(a model declined\)/);
+  // That one fails as well: no entry twice – fritz2 runs again only with a model it has not declined.
+  const fourth = await route(['acc_claude', OPUS, 'acc_codex']);
+  assert.deepEqual([fourth.accountId, fourth.modelId], ['acc_fritz2', 'claude:claude-haiku-5-5']);
+});
+
+test('#35 the switch line names a declining model, not an account failure', () => {
+  const now = Date.UTC(2026, 11, 3, 10, 0);
+  assert.equal(switchedText({ to: 'Codex', model: 'GPT-6.1 Sol', from: 'Claude Opus 5.5 on fritz2', problem: 'declined', now }), 'Switched to GPT-6.1 Sol on Codex – Claude Opus 5.5 on fritz2 declined.');
+});

@@ -9,7 +9,8 @@
 //     candidates.ts lets it stand in –, else the most similar model elsewhere, closestModel). The route is marked
 //     accountSwitch {from, problem, until}, so the chat says so (account-choice.ts switchLine) – never silent.
 // Steps name accounts of any provider (Claude, Codex, API keys, local servers – and Google Gemini in AF-024).
-// Every account runs at most once per failure chain: the turn's failover passes the accounts that failed (exclude).
+// Every account runs at most once per failure chain: the turn's failover passes the accounts that failed (exclude), and a
+// model that declined (#35: one chain with upstream's declining-model skip) – then the order steers the next entry too.
 // Owns: that step and the nearest-model rule. Never: stores anything or reads settings itself (router.ts passes them).
 
 import type { Account, ModelInfo, RouteDecision } from '../../shared/model/providers.ts';
@@ -76,9 +77,9 @@ function stepModel(input: SettleInput, step: FallbackStep, account: Account, wan
 }
 
 /** The first step of the order that can run now (not the troubled account, not failed in this chain). */
-export function orderStep(input: SettleInput, from: Account, wanted: ModelInfo): { account: Account; model: ModelInfo } | undefined {
+export function orderStep(input: SettleInput, from: Account | undefined, wanted: ModelInfo): { account: Account; model: ModelInfo } | undefined {
   for (const step of input.order) {
-    if (step.account === from.id || input.exclude.has(step.account)) continue;
+    if (step.account === from?.id || input.exclude.has(step.account)) continue;
     const account = input.accounts.find((entry) => entry.id === step.account);
     if (!account) continue;
     const model = stepModel(input, step, account, wanted);
@@ -95,6 +96,14 @@ export function settleAccount(input: SettleInput): RouteDecision {
   const picked = input.models.find((model) => model.id === decision.modelId);
   const wanted = input.wanted ?? picked;
   if (!picked || !wanted) return decision;
+  // #35 one chain: once a model declined in this turn (turn.ts excludes the model, not its account), the use's order steers the
+  // next entry as it does for a used-up account – the first step not tried yet whose account can run its model now.
+  const declinedModel = input.order.length ? input.models.find((model) => input.exclude.has(model.id)) : undefined;
+  if (declinedModel) {
+    // A step without its own model means the declined one: it is skipped, never quietly swapped for another model on that plan.
+    const next = orderStep(input, undefined, declinedModel);
+    if (next) return { ...decision, modelId: next.model.id, engine: next.model.engine, accountId: next.account.id, effort: clampEffort(decision.effort, next.model.efforts), reason: `${decision.reason} · fallback order in Settings (a model declined)` };
+  }
   const chosen = choice ? input.accounts.find((entry) => entry.id === choice.accountId) : undefined;
   const byChoice = chosen && chosen.provider === wanted.provider ? chosen : undefined; // a choice steers its own provider only
   const from = byChoice ?? intendedAccount(input.accounts, wanted);

@@ -81,3 +81,29 @@ test('a tool with unknown effects ends the chain – no further failover', async
   assert.equal(outcome.status, 'failed');
   assert.deepEqual(h.calls, ['acc_1', 'acc_2']);
 });
+
+// #35 one chain: a used-up account and a declining model fail over in one chain – the decline leaves out the model (on every
+// account), not its account, and no entry runs twice.
+test('#35 used up → declined → third entry: the decline excludes the model, the line says declined', async () => {
+  const h = chain();
+  const DECLINED: EngineTurnResult = { text: '', stop: 'error', error: { code: 'unavailable', message: 'This model declined the conversation (its safeguards); another model takes it.', details: { local: true, declined: true } } };
+  h.scripts.acc_1 = async () => LIMIT;
+  h.scripts.acc_2 = async () => DECLINED;
+  const original = h.services.router.route;
+  h.services.router.route = async (request: RouteRequest) => {
+    const decision = await original(request).catch(() => undefined);
+    // Opus declined: the next entry is another model on the declining account's plan – that account is not excluded.
+    if (request.exclude?.includes(`claude:${OPUS}`)) {
+      assert.ok(!request.exclude.includes('acc_2'), 'the declining account stays usable for another model');
+      return { ...h.route, modelId: 'claude:claude-haiku-5-5', accountId: 'acc_2' };
+    }
+    if (!decision) throw new WorkforceError('unavailable', 'Every account that can run a suitable model is limited right now.');
+    return decision;
+  };
+  h.scripts.acc_2 = async (input) => input.model.includes('haiku') ? { text: 'Done.', stop: 'done' } : DECLINED;
+  const outcome = await h.run();
+  assert.equal(outcome.status, 'done');
+  assert.deepEqual(h.calls, ['acc_1', 'acc_2', 'acc_2']);
+  assert.deepEqual(h.excluded, [[], ['acc_1'], ['acc_1', `claude:${OPUS}`]]);
+  assert.deepEqual(h.failovers().map((item) => [item.fromAccount, item.toAccount, item.reason]), [['acc_1', 'acc_2', 'limit'], ['acc_2', 'acc_2', 'declined']]);
+});

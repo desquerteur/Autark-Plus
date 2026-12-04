@@ -30,6 +30,7 @@ const timeZoneOf = (services: Pick<RuntimeServices, 'settings'>): string | undef
 
 /** Why the failed attempt left its account, in the switch's words. */
 function problemOf(result: EngineTurnResult): SwitchProblem {
+  if (result.error?.details?.declined === true) return 'declined'; // #35: the model declined – the line names it, not an account failure
   if (result.error?.details?.switchedOff === true) return 'off'; // upstream 25.11.2026: the person switched it off while the turn ran on it
   const failure = accountFailure(result);
   return failure === 'limit' ? 'limit' : failure === 'signed_out' ? 'signed_out' : 'failed';
@@ -37,7 +38,7 @@ function problemOf(result: EngineTurnResult): SwitchProblem {
 
 /** The line after a failed attempt on `failed` (model `failedModel`) when the turn goes on on `next`. */
 export function failoverLine(services: Pick<RuntimeServices, 'accounts' | 'clock' | 'settings'>, input: {
-  failed: Account; failedModel: string; result: EngineTurnResult; next: RouteDecision; nextModelName: string; modelChanged: boolean;
+  failed: Account; failedModel: string; failedModelName?: string; result: EngineTurnResult; next: RouteDecision; nextModelName: string; modelChanged: boolean;
 }): string {
   const accounts = accountsOf(services);
   const now = services.clock.now();
@@ -47,7 +48,7 @@ export function failoverLine(services: Pick<RuntimeServices, 'accounts' | 'clock
   const until = problem === 'limit' ? blockedUntil(fresh, now, input.failedModel) : undefined;
   return switchedText({
     to: to ? accountName(accounts, to) : 'another account', ...(input.modelChanged ? { model: input.nextModelName } : {}),
-    from: accountName(accounts, fresh), problem, until, now, timeZone: timeZoneOf(services),
+    from: problem === 'declined' ? `${input.failedModelName ?? input.failedModel} on ${accountName(accounts, fresh)}` : accountName(accounts, fresh), problem, until, now, timeZone: timeZoneOf(services),
   });
 }
 

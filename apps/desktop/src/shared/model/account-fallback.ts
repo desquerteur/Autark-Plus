@@ -75,7 +75,8 @@ export function fallbackUseOf(runtime: boolean): FallbackUse {
 // ------------------------------------------------------------------ words
 
 /** Why an account cannot run (AccountSwitch['problem']). */
-export type SwitchProblem = 'limit' | 'signed_out' | 'off' | 'model' | 'failed';
+/** #35: 'declined' – the model on that account declined the conversation (its safeguards); the chain skips the model, not the account. */
+export type SwitchProblem = 'limit' | 'signed_out' | 'off' | 'model' | 'failed' | 'declined';
 
 const DAY_MS = 86_400_000;
 
@@ -89,7 +90,7 @@ export function untilText(until: number, now: number, timeZone?: string): string
   return new Intl.DateTimeFormat('en-GB', { timeZone: zone, day: 'numeric', month: 'short' }).format(new Date(until));
 }
 
-/** "fritz1 is used up until 14:00", "fritz1 is signed out", "fritz1 just failed". */
+/** "fritz1 is used up until 14:00", "fritz1 is signed out", "fritz1 just failed", "Opus 5.5 on fritz1 declined". */
 export function troubleText(name: string, problem: SwitchProblem, until: number | undefined, now: number, timeZone?: string): string {
   switch (problem) {
     case 'limit': return until !== undefined && until > now ? `${name} is used up until ${untilText(until, now, timeZone)}` : `${name} is used up`;
@@ -97,6 +98,7 @@ export function troubleText(name: string, problem: SwitchProblem, until: number 
     case 'off': return `${name} is turned off`;
     case 'model': return `${name} cannot run this model`;
     case 'failed': return `${name} just failed`;
+    case 'declined': return `${name} declined`;
   }
 }
 
