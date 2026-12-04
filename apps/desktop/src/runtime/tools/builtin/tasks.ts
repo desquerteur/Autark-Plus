@@ -321,7 +321,8 @@ const listTool = defineTool<{ whose?: string; status?: string[]; search?: string
     const now = ctx.services.clock.now();
     const line = (task: TaskView): string => {
       const quest = questWords(ctx.services, task, ctx.agent.id, names, now); // #53: checklist and the next note, whoever set it
-      return quest ? `${taskLine(task, names, now, { owner: true, mine: ctx.agent.id })} · ${quest}` : taskLine(task, names, now, { owner: true, mine: ctx.agent.id });
+      const base = taskLine(task, names, now, { owner: true, mine: ctx.agent.id, age: true }); // created vs. last movement
+      return quest ? `${base} · ${quest}` : base;
     };
     return text(tasks.length ? tasks.map(line).join('\n') : 'No tasks.');
   },

@@ -132,7 +132,8 @@ export class TaskServiceImpl implements TaskService {
     const task = this.mutate(id, draft => {
       const fields = draft as unknown as Record<string, unknown>;
       for (const key of Object.keys(patch)) if (FIELDS.has(key)) fields[key] = (patch as Record<string, unknown>)[key];
-      let moved = false;
+      // #53 wave B (upstream 7e188000): rewording the task is real movement, a technical row update is not.
+      let moved = draft.notes !== current.notes || draft.title !== current.title || draft.doneWhen !== current.doneWhen;
       if (patch.plan !== undefined) { draft.ledger = { ...draft.ledger, plan: patch.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) }; moved = true; }
       if (patch.fact?.trim()) {
         const fact = patch.fact.trim();

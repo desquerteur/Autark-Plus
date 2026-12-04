@@ -15,6 +15,7 @@ import { isFinished, isPaused, type Schedule, type Task, type TaskView } from '.
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { planProgress } from '../../shared/model/task-plan.ts';
 import { dueText } from './time.ts';
+import { movedAt } from '../../shared/model/task-stuck.ts';
 import { attachmentLines } from './render.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/next.ts';
 import { canReadTask } from '../tasks/access.ts';
@@ -75,8 +76,15 @@ export function planSummary(task: Pick<Task, 'ledger'>, nextLimit = 100): string
   return total ? `☑ ${done}/${total}${next ? ` · Next: ${excerpt(next, nextLimit)}` : ''}` : undefined;
 }
 
+/** #53 wave B (upstream 7e188000): creation never changes; the last real movement (task-stuck's movedAt) is shown
+ * apart from it – "Created Mon 30 Nov 10:00 · Idle since Wed 2 Dec 09:00"; finished work shows only its creation. */
+export function taskAge(task: Pick<Task, 'status' | 'ledger' | 'startedAt' | 'createdAt'>, zone: string, now: number): string {
+  const created = `Created ${dueText(task.createdAt, zone, now)}`;
+  return isFinished(task.status) ? created : `${created} · Idle since ${dueText(movedAt(task), zone, now)}`;
+}
+
 /** One task as a line:"- task_… · open · due 14 Nov 09:00 · Title · I look again …"; `owner`: whose it is, when not mine. */
-export function taskLine(task: TaskView, names: NoteNames, now: number, options: { owner?: boolean; mine?: string } = {}): string {
+export function taskLine(task: TaskView, names: NoteNames, now: number, options: { owner?: boolean; mine?: string; age?: boolean } = {}): string {
   const parts = [task.id];
   if (options.owner && task.assigneeId !== options.mine) parts.push(names.nameOf(task.assigneeId ?? HUMAN_ID));
   parts.push(stateWords(task, names, now));
@@ -88,6 +96,7 @@ export function taskLine(task: TaskView, names: NoteNames, now: number, options:
   if (plan) parts.push(plan);
   const next = nextWords(task, names, now);
   if (next) parts.push(next);
+  if (options.age) parts.push(taskAge(task, names.zone, now));
   return `- ${parts.join(' · ')}`;
 }
 
@@ -101,7 +110,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.conversationId) head.push(`chat ${task.conversationId}`);
   const next = heading === '## Current task' ? '' : nextWords(task, names, now);
   if (next) head.push(`next look: ${next}`);
-  const lines = [heading, head.join(' · '), `Title: ${task.title}`];
+  const lines = [heading, head.join(' · '), `Title: ${task.title}`, taskAge(task, zone, now)];
   const giver = task.assignedBy ?? task.createdBy;
   if (giver !== task.assigneeId && giver !== (task.assigneeId ?? HUMAN_ID)) lines.push(`Given by: ${names.nameOf(giver)}`);
   const chain = goalChain(services, task);
