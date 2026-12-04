@@ -1,0 +1,95 @@
+// #53 wave B on the real Work view, desktop (light/dark) and a 360px phone: two tasks of an agent that wait on the person
+// with the same question are ONE "Waiting on you" card; one Reply opens both; a plan point handed over shows its owner
+// pill in the task detail, opens its task, and is ticked when that task is done. The agent's waits come from a real turn
+// of the fake engine ([[tool:…]]), so the path is the one an agent takes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright-core';
+import { connect } from '../e2e/lib/runtime-client.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const executablePath = path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+
+test('Work: one bundled card for one question, one answer for all; linked plan point in the detail', { timeout: 240_000 }, async t => {
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'autark-waveb-'));
+  const shots = process.env.SCREENSHOTS && path.resolve(process.env.SCREENSHOTS);
+  if (shots) await mkdir(shots, { recursive: true });
+  const app = await electron.launch({ executablePath, args: [root], cwd: root,
+    env: { ...process.env, WORKFORCE_TEST_DATA: profile, WORKFORCE_FAKE_ENGINE: '1' } });
+  let rpc;
+  t.after(async () => {
+    rpc?.close(); await app.close().catch(() => {});
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {});
+  });
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.waitForSelector('.shell', { timeout: 60_000 });
+  const info = JSON.parse(await readFile(path.join(profile, 'runtime.json'), 'utf8'));
+  rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
+  const agent = (await rpc.call('agents.list')).find(a => a.id);
+  assert.ok(agent);
+  const chat = await rpc.call('chats.create', { title: 'Print run', agentIds: [agent.id] });
+  const flyer = await rpc.call('tasks.create', { title: 'Print the flyer', to: agent.id, conversationId: chat.id });
+  const header = await rpc.call('tasks.create', { title: 'Build the site header', to: agent.id, conversationId: chat.id });
+  const wait = (taskId, why) => `[[tool:tasks.update ${JSON.stringify({ taskId, status: 'waiting', on: 'who', who: 'human', why })}]]`;
+  await rpc.call('messages.send', { conversationId: chat.id, body: `Both need the logo ${wait(flyer.id, 'Is the logo final?')} ${wait(header.id, 'is the LOGO final')}` });
+  const until = async (check, what) => {
+    for (let i = 0; i < 150; i++) { if (await check()) return; await new Promise(r => setTimeout(r, 200)); }
+    assert.fail(`timed out: ${what}`);
+  };
+  await until(async () => (await rpc.call('tasks.get', { id: header.id })).status === 'waiting', 'the agent turn set both waits');
+
+  const openWork = () => page.evaluate(() => { location.hash = '#/tasks'; });
+  await openWork();
+  const card = page.locator('.waiting-card');
+  await card.first().waitFor();
+  assert.equal(await card.count(), 1, 'one card for one question');
+  assert.match(await card.innerText(), /Is the logo final\?/);
+  assert.match(await card.innerText(), /2 tasks wait on this/);
+  assert.equal(await card.locator('.waiting-card-task').count(), 2);
+
+  for (const [name, width, theme] of [['desktop', 1280, 'light'], ['desktop-dark', 1280, 'dark'], ['phone', 360, 'light']]) {
+    await app.evaluate(({ BrowserWindow }, width) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.isVisible());
+      win.setMinimumSize(320, 480); win.setSize(width, 820);
+    }, width);
+    await page.emulateMedia({ colorScheme: theme });
+    await openWork();
+    await card.waitFor();
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, { polling: 100 });
+    assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth), `${name}: card fits`);
+    if (shots) await page.screenshot({ path: path.join(shots, `waveb-card-${name}.png`) });
+  }
+
+  await card.locator('.waiting-card-reply').fill('Yes, use v3.');
+  await card.getByRole('button', { name: 'Reply' }).click();
+  await card.waitFor({ state: 'detached', timeout: 15_000 });
+  for (const id of [flyer.id, header.id]) assert.equal((await rpc.call('tasks.get', { id })).status, 'open', 'one answer opened both');
+  const lines = (await rpc.call('messages.list', { conversationId: chat.id })).filter(m => m.authorKind === 'human' && m.body === 'Yes, use v3.');
+  assert.equal(lines.length, 2, "the person's words in the task's chat, once per task");
+
+  // A plan point handed over: its pill in the detail names the owner and the task state, opens it, ticks with it.
+  const holder = await rpc.call('tasks.create', { title: 'Ship the release', to: agent.id, plan: ['Write notes', 'Build installer'] });
+  await rpc.call('tasks.handOverItem', { id: holder.id, itemId: 'p2', to: 'human' });
+  const linkedId = (await rpc.call('tasks.get', { id: holder.id })).ledger.checklist.find(i => i.id === 'p2').taskId;
+  assert.ok(linkedId);
+  await openWork();
+  await page.locator(`.quest-card[data-task-id="${holder.id}"] .quest-card-head`).click(); // with a linked piece it is a quest
+  await page.locator('.tasks-detail').waitFor();
+  const pill = page.locator('.task-plan li[data-item="p2"] .task-plan-link');
+  await pill.waitFor();
+  assert.match(await pill.innerText(), /open/);
+  assert.ok(await page.locator('.task-plan li[data-item="p2"] input').isDisabled(), 'ticked by its task, not by hand');
+  if (shots) await page.screenshot({ path: path.join(shots, 'waveb-plan-link-phone.png') });
+  await pill.click();
+  await page.waitForFunction(id => location.hash.includes(id), linkedId, { polling: 100 });
+  await rpc.call('tasks.finish', { id: linkedId });
+  await until(async () => (await rpc.call('tasks.get', { id: holder.id })).ledger.plan.includes('✓ Build installer'), 'the point is ticked');
+  assert.deepEqual(errors, []);
+});
