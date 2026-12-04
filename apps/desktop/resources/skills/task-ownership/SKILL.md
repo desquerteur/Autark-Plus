@@ -25,7 +25,8 @@ or the task says exactly where it stands and what moves it next.
 On the task itself (`tasks.update`), not in chat noise:
 - **doneWhen** – the outcome in one line I can check: file exists and plays, test passes, URL
   loads, post live with id, email sent with message id, receipt filed.
-- **plan** – the steps I see, one line each; "✓ " before a done one. It replaces the old plan.
+- **plan** – the steps I see, one line each; "✓ " before a done one. It replaces the old plan; tasks.get shows a
+  checklist ☑ 1/3 with ids p1, p2 …
 - **fact** – one line I learned or decided, kept for whoever works on it next.
 
 When the outcome is unclear, I look where the answer lives, choose the reasonable one and state it in
@@ -51,12 +52,16 @@ no new approach. What I tried and why it failed goes into a fact, so the next at
   delegation – what done means, links, files, constraints and what only I know (the person's words,
   the facts) – saves them a question and me a wake.
 - `dependsOn` orders work: a task waits until the last task it comes after has ended.
+- `handOver` `[{ item: "p2", to }]` on `tasks.update` makes a point their own task under mine; its end ticks it here.
+- `similar` in the answer of `tasks.create`: that open work may be the same – then a plan point there instead.
 - `tasks.give` hands a whole task on, with a `note` for what the new owner needs from me.
 
 ## 4. Waiting
 When the rest only waits, I set the task waiting with what it waits on and why (`tasks.update`
 status "waiting", `on` who / task / outside). Their line wakes me with the task and I move it on; the task's end
 or the until moves it by itself, and Autark looks at it again when nothing moved – I plan no re-check of my own.
+A reply that may not come gets an `until`. A question to the person: the question first in `why` – the same one
+from several tasks is one card, one answer. Still a day: my manager hears of it, after three the head above – never the person.
 
 ## 5. Close with evidence
 Before `tasks.finish`, I check every part of doneWhen against evidence. Not verified is "partially
