@@ -89,7 +89,9 @@ test('a message\'s files come first in its menu: Open <name>, and on the desktop
 test('the pane\'s file tab wraps a long line and keeps in step by fraction', () => {
   const view = source('workspace/FileView.tsx');
   assert.match(view, /wrap="soft"/);
-  assert.match(view, /useScrollPosition\(id, area, state\.phase === 'text' \? state\.revision : -1, false\)/);
+  assert.match(view, /const shown = state\.phase === 'text' \? state\.revision : -1;/);
+  assert.match(view, /useScrollPosition\(id, area, read \? -2 : shown, false\)/, 'the field keeps in step by fraction');
+  assert.match(view, /useScrollPosition\(id, page, read \? shown : -2, false\)/, '#50: the CSV table page too');
   const css = readFileSync(path.join(UI, 'styles', 'file-tab.css'), 'utf8');
   assert.match(css, /\.file-field \{[^}]*white-space: pre-wrap; overflow-wrap: anywhere;/);
 });
