@@ -129,15 +129,16 @@ Einen neuen Code bekommst du jederzeit mit:
 autark-headless pair
 ```
 
-Der Befehl gibt den neuen Link und Code direkt aus (im selben Format wie oben). Zusätzlich stehen sie in der Konsole
-bzw. im Log des laufenden Autark – geht die Ausgabe des Befehls verloren, findest du sie dort:
+Seit v0.4.1 gibt der Befehl Link und Code **nicht** selbst aus – er löst nur einen neuen Code aus. Link und Code
+stehen ausschließlich in der Konsole bzw. im Log des laufenden Autark (ein Kopplungslink ist ein Schritt der Person
+selbst, kein Text für Skripte). Beim Systemdienst liest du sie so:
 
 ```bash
 journalctl -u autark -n 20
 ```
 
-Wer `autark-headless pair` ausführen kann, bekommt damit einen gültigen Kopplungslink. Gib den Befehl (bzw. Zugriff auf
-den Server als root oder Benutzer `autark`) also nur Personen und Skripten, denen du auch vollen Zugriff auf Autark gibst.
+Wer das Log lesen kann (root, Benutzer `autark` oder Gruppe `systemd-journal`/`adm`), bekommt damit einen gültigen
+Kopplungslink. Gib diesen Zugriff also nur Personen und Skripten, denen du auch vollen Zugriff auf Autark gibst.
 
 Passt die Adresse im Link nicht (z. B. hat der Server mehrere Netzwerke), ersetze den Teil `http://…:47811` durch
 eine der Adressen aus der Zeile `Web:` im Log.
@@ -203,7 +204,7 @@ Mit der heruntergeladenen AppImage geht es auch von Hand:
 ```bash
 ./autark-linux-x64.AppImage --headless                  # Daten in ~/.local/share/autark
 ./autark-linux-x64.AppImage --headless --bind lan --data /pfad/zu/daten
-./autark-linux-x64.AppImage --headless pair             # neuer Link und Code für den laufenden Autark (auch in seiner Konsole/im Log)
+./autark-linux-x64.AppImage --headless pair             # neuer Link und Code – erscheinen in der Konsole/im Log des laufenden Autark
 ```
 
 Dabei startet das Programm sich selbst im Node-Modus neu. Klappt das auf einem Server nicht (z. B. Fehler zur
@@ -262,3 +263,9 @@ Auf Windows getestet sind: der Headless-Start (Runtime ohne Fenster, Kopplungsli
 Sperre gegen einen zweiten Start), die vom Skript erzeugten Dateien und `bash -n`. Nur auf Linux prüfbar sind:
 Download aus dem Release, Entpacken, System-Bibliotheken, der systemd-Dienst, `autark-headless` als Benutzer `autark`
 und `--update`/`--uninstall`.
+
+Stand 5. Dez 2026 (x64, frischer Debian-12-Container mit systemd unter Incus auf WSL – kein eigenständiger
+Server und kein Proxmox): Ein-Zeilen-Installation v0.4.0, Dienst als `autark`, Neustart, `--update` auf v0.4.1
+(Daten bleiben), Kopplung in Desktop-Chrome und in Chrome auf Android (Emulator), `--uninstall` (Daten bleiben,
+Neuinstallation nutzt sie weiter) und `--uninstall --purge` (Daten, `/etc/autark` und Benutzer weg) – alles bestanden.
+Offen: ein echter Linux-Server/Proxmox-Host, die Kopplung über die Autark-App (Remote ID) und natives ARM64.
