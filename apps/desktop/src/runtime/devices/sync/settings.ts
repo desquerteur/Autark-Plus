@@ -39,6 +39,7 @@ const OWN_UNITS: Readonly<Record<string, readonly [section: string, key: string]
   'preferences.dictationSend': ['preferences', 'dictationSend'],
   'preferences.keepPcAwake': ['preferences', 'keepPcAwake'], // upstream 0.3.20 sends it as this same unit; older PCs skip it
   'preferences.declinedLogins': ['preferences', 'declinedLogins'], // upstream 0.3.20 ("Not here" on every PC) sends it as this unit too
+  'preferences.navOrder': ['preferences', 'navOrder'], // #49: the rail order holds across the person's PCs; a PC without it never clears it
   'routing.accountFallback': ['routing', 'accountFallback'],
   'routing.fallbacks': ['routing', 'fallbacks'],
   'feedback.githubRepo': ['feedback', 'githubRepo'], // AF-003: where Report issue files into

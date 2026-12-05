@@ -271,7 +271,7 @@ test('B-080: a newer PC\'s key in a known section is left out of the patch; the 
 const SHARED_KEYS: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone', 'notes', 'pcAccess', 'forEveryAgent'], // notes, pcAccess, forEveryAgent: OWN_UNITS
   personality: ['tone', 'address', 'language', 'emoji', 'length', 'instructions'], // Autark-Plus section: no upstream PC knows it
-  preferences: ['theme', 'sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'enterSends', 'whileWorking', 'dictationSend', 'closeToTray', 'openAtLogin', 'autoDownloadUpdates', 'keepPcAwake', 'declinedLogins'], // whileWorking, dictationSend, keepPcAwake, declinedLogins: OWN_UNITS
+  preferences: ['theme', 'sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'enterSends', 'whileWorking', 'dictationSend', 'closeToTray', 'openAtLogin', 'autoDownloadUpdates', 'keepPcAwake', 'declinedLogins', 'navOrder'], // whileWorking, dictationSend, keepPcAwake, declinedLogins, navOrder: OWN_UNITS
   appearance: ['chatDock', 'theme', 'themes', 'panels', 'hiddenPanels', 'uiScale', 'uiScalePhone'], // Autark-Plus section: no upstream PC knows it
   notifications: ['enabled', 'sound', 'computerUse', 'quietHours', 'pushFor'], // computerUse: OWN_UNITS
   voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
