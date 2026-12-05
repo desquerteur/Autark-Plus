@@ -199,13 +199,19 @@ export function parseAgentInfo(result: unknown): AgentInfo {
   };
 }
 
+/**
+ * #24: how long initialize may take. A freshly npm-installed Gemini CLI on Windows needed 16–29.5 s to answer it
+ * even warm (lexivers, Dec 2026), so the old 30 s let a sign-in end in "could not start".
+ */
+export const INITIALIZE_TIMEOUT_MS = 90_000;
+
 /** Sends initialize; rejects when the agent speaks another protocol version. */
-export async function initialize(conn: AcpConnection, version: string): Promise<AgentInfo> {
+export async function initialize(conn: AcpConnection, version: string, timeoutMs = INITIALIZE_TIMEOUT_MS): Promise<AgentInfo> {
   const result = await conn.request('initialize', {
     protocolVersion: ACP_PROTOCOL_VERSION,
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     clientInfo: { name: 'workforce', title: 'Autark', version },
-  }, 30_000);
+  }, timeoutMs);
   const info = parseAgentInfo(result);
   if (info.protocolVersion !== ACP_PROTOCOL_VERSION) throw new AcpRpcError('remote', -32600, 'The agent speaks an unsupported ACP version.');
   return info;

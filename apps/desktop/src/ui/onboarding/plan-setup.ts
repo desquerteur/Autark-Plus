@@ -33,8 +33,11 @@ export const SIGN_IN_GAVE_UP = 'Sign-in did not finish – try again.';
  * a margin. No runtime answer (a lost reply, a hung step) never keeps the line on "Installing…".
  */
 export const INSTALL_WAIT_MS = 6 * 60_000;
-/** #24: how long starting the sign-in may take (accounts.add: the CLI starts and offers its sign-in). */
-export const START_WAIT_MS = 2 * 60_000;
+/**
+ * #24: how long starting the sign-in may take (accounts.add: the CLI starts and offers its sign-in) – above the
+ * runtime's own start budget (`--help` HELP_TIMEOUT_MS 30 s + initialize INITIALIZE_TIMEOUT_MS 90 s) plus a margin.
+ */
+export const START_WAIT_MS = 3 * 60_000;
 export const installTooLong = (provider: PlanProvider) => `Installing ${CLI[provider]} took too long. Check your connection and try again.`;
 export const startTooLong = (provider: PlanProvider) => `${CLI[provider]} did not start its sign-in in time – try again.`;
 

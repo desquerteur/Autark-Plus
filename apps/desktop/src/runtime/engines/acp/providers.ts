@@ -205,6 +205,9 @@ const writeOwnFile = async (file: string, text: string) => {
   await fsp.writeFile(file, text, { mode: 0o600 });
 };
 
+/** #24: `gemini --help` took 15.5 s on lexivers; at the old 10 s it timed out on every launch and fell back to the known form. */
+export const HELP_TIMEOUT_MS = 30_000;
+
 /** Launches for ACP plan accounts; `--help` is read once per executable (again after a timeout). */
 export class AcpLaunches {
   private readonly deps: AcpLaunchDeps;
@@ -254,7 +257,7 @@ export class AcpLaunches {
     let pending = this.args.get(key);
     if (!pending) {
       const env = childEnv(this.deps.env ?? process.env, {});
-      pending = runCli(this.deps.supervisor, exe, ['--help'], { env, cwd: this.deps.cwd, timeoutMs: 10_000, maxBytes: 64 * 1024, owner: `acp-help:${spec.provider}` })
+      pending = runCli(this.deps.supervisor, exe, ['--help'], { env, cwd: this.deps.cwd, timeoutMs: HELP_TIMEOUT_MS, maxBytes: 64 * 1024, owner: `acp-help:${spec.provider}` })
         .then((result) => {
           if (result.timedOut) this.args.delete(key); // a slow first start: read it again next time
           return acpArgs(spec, `${result.stdout}\n${result.stderr}`);
