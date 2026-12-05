@@ -26,6 +26,7 @@
 // F23: Plus › Record audio / Record video open composer/RecordBar.tsx in the same slot above the text (the take goes in
 // as a chip, a recording or video not bound to the 20 MB of other files; Send waits while a take records, attaches or
 // waits there); Photos & videos takes both; on a phone Take photo and Record video are the camera app's.
+// Owner 24.11.2026 (task_ec8e4ztn): a Send while a take is still heard shows the line in the chat at once (pending-sends.ts).
 // Owns: input handling and when to send (the send itself: composer/send.ts). Never: message rendering or chat settings UI.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -44,6 +45,10 @@ import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { draftFor, flushDraft, setReply, updateDraft } from './composer/draft.ts';
 import { sendDraft } from './composer/send.ts';
+import { addPending, pendingSends, removePending } from './pending-sends.ts';
+import { joinPieces } from '../lib/take-pieces.ts';
+import { dictation } from '../lib/dictation.ts';
+import { newId } from '../../shared/ids.ts';
 import { createTaskFromText, parseSlash, runSlash, sendMenuItems } from './composer/slash.ts';
 import { findToken, suggestionsFor, SuggestionList, useSuggestions } from './composer/Suggestions.tsx';
 import type { Suggestion } from './composer/Suggestions.tsx';
@@ -73,6 +78,20 @@ import { QueueList } from './composer/QueueList.tsx';
 import { SendSplit } from './composer/SendSplit.tsx';
 import { AccessModeCell } from './composer/AccessModeCell.tsx'; // AF-013
 
+/** Preview only this take: another chat can start recording before the last piece comes back. */
+function dictationPreview(chatId: string): (() => string) | undefined {
+  const source = dictation.heardSource;
+  if (source?.chatId !== chatId) return;
+  let words = '';
+  const preview = () => {
+    const pieces = dictation.heardPieces.value;
+    if (source === dictation.heardSource) words = joinPieces(pieces.flatMap((piece) => piece.text ? [{ text: piece.text }] : [])).text;
+    return words;
+  };
+  preview();
+  return preview;
+}
+
 export function Composer(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const draft = draftFor(chat.id);
@@ -86,6 +105,7 @@ export function Composer(props: { chat: ConversationSummary }) {
   const [caret, setCaret] = useState(0);
   const [uploading, setUploading] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
+  const preparingSend = useRef(false);
   const [dragOver, setDragOver] = useState(false);
   const [secretOpen, setSecretOpen] = useState(false);
   const [modelSignal, setModelSignal] = useState(0);
@@ -174,13 +194,37 @@ export function Composer(props: { chat: ConversationSummary }) {
   };
 
   // The whole draft goes out – files, secrets, reply – also at another level (composer/send.ts).
-  const sendAs = (body: string, sentLevel: MessageLevel) => sendDraft({ conversationId: chat.id, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat) });
+  const sendAs = (body: string, sentLevel: MessageLevel, clientId?: string) => sendDraft({ conversationId: chat.id, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(clientId ? { clientId } : {}) });
 
   /** `sentLevel`: the Plus menu's "Send as important" / "Send silently" (no slash command then); `how`: AF-016 now, queue or the other one than the default. */
   const send = async (sentLevel?: MessageLevel, how?: SendWhileWorking | 'other') => {
-    if (sending || record.held || transcribing.peek().has(chat.id)) return; // never sends without the dictated words or the take
+    // Only a send still being prepared (its take, its slash command) blocks the next one – not an earlier request on its way.
+    if (preparingSend.current || record.held || transcribing.peek().has(chat.id)) return; // never sends without the dictated words or the take
+    preparingSend.current = true;
     cancelCountdown(chat.id); // AF-017: sent now, by hand or by the countdown itself
     setSending(true); // also while a dictation is transcribed first (a second tap sends nothing twice)
+    // Owner 24.11.2026 (task_ec8e4ztn): a Send while the take is still heard shows the line at once – the typed text and
+    // the words heard so far (PendingMessages.tsx) – instead of an empty chat until the last piece is transcribed.
+    const early = dictating.peek() === chat.id || transcribing.peek().has(chat.id) ? newId('req') : undefined;
+    if (early) addPending({
+      clientId: early, conversationId: chat.id, body: draft.peek().text.trim(), attachments: draft.peek().attachments,
+      state: 'transcribing', preview: dictationPreview(chat.id),
+    });
+    let ownsPreparation = true;
+    const releasePreparation = () => {
+      if (!ownsPreparation) return;
+      ownsPreparation = false;
+      preparingSend.current = false;
+      setSending(false);
+      fieldRef.current?.focus();
+    };
+    const dispatch = (body: string, level: MessageLevel) => {
+      // sendDraft stages its pending row and clears the composer synchronously. The next draft
+      // can send now; this request's eventual completion must not unlock a newer preparation.
+      const pending = sendAs(body, level, early);
+      releasePreparation();
+      return pending;
+    };
     try {
       // A take that came back as a recording or failed stays in the draft: the person sees it (and the toast) first.
       if (isDictating && !(await dictateIntoDraft())) return;
@@ -188,22 +232,25 @@ export function Composer(props: { chat: ConversationSummary }) {
       if (!body.trim() && !draft.value.attachments.length && !draft.value.secrets?.length) return;
       const slash = sentLevel ? null : parseSlash(body);
       if (slash) {
+        let sent = false;
+        const originalText = draft.peek().text;
         const clear = await runSlash(slash, {
           chat,
           openModelMenu: () => setModelSignal(Date.now()),
           setLevel: (next) => updateDraft(chat.id, { level: next }),
-          send: (rest, options) => sendAs(rest, options?.level ?? draft.peek().level),
+          send: (rest, options) => { sent = true; return dispatch(rest, options?.level ?? draft.peek().level); },
         });
-        if (clear) updateDraft(chat.id, { text: '' }); // a sent command's draft is already fresh (sendDraft)
+        if (clear && !sent && draft.peek().text === originalText) updateDraft(chat.id, { text: '' });
         return;
       }
       const way = how === 'now' || how === 'queue' ? how
         : sendMode({ busy: (chat.live?.length ?? chat.working.length) > 0, queued: queueFor(chat.id).peek().items.length, other: how === 'other', preferred: preferredMode() });
+      // AF-016: a queued draft goes out later from the queue – its early line (if any) goes in finally, nothing is sent now.
       if (!sentLevel && way === 'queue') { await queueDraft(chat.id, body, (sent) => mentionsIn(sent, chat)); return; }
-      await sendAs(body, sentLevel ?? draft.value.level);
+      await dispatch(body, sentLevel ?? draft.value.level);
     } finally {
-      setSending(false);
-      fieldRef.current?.focus();
+      if (early && pendingSends.peek().some((line) => line.clientId === early && line.state === 'transcribing')) removePending(early); // nothing went out
+      releasePreparation();
     }
   };
 

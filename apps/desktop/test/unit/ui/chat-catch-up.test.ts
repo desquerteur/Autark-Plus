@@ -117,3 +117,35 @@ test('the open chat whose line event was lost: the summary that came anyway brin
   assert.equal(asked.length, 2, 'one ask for lastSeq 4, not one per summary');
   route.value = { view: 'home' };
 });
+
+// #63 part 2 (OpenAutark review 5 Dec): the person's outgoing lines live beside the transcript (pending-sends.ts), never in
+// the held list with a placeholder seq – so a catch-up page neither drops an unsent line nor shows a sent one twice: the line
+// stays while its clientId is not on the page and goes once the stored message with that clientId is there.
+const own = (chat: string, seq: number, clientId: string, body: string) => ({ ...line(chat, seq, body), id: `${chat}_own_${seq}`, authorId: 'human', authorKind: 'human', clientId }) as Message;
+
+test('#63: a catch-up page without the send keeps the unsent line after the transcript; the page with it shows it once', async () => {
+  const { addPending, pendingSends, removePending, unsentLines } = await import('../../../src/ui/chat/pending-sends.ts');
+  const list = messagesFor('cv_send');
+  list.value = [1, 2].map((seq) => line('cv_send', seq));
+  addPending({ clientId: 'req_a', conversationId: 'cv_send', body: 'on its way', attachments: [], state: 'sending' });
+  const shown = () => [...list.value.map((message) => message.body), ...unsentLines(pendingSends.value, list.value).map((pending) => pending.body)];
+
+  takeNewest('cv_send', [1, 2, 3].map((seq) => line('cv_send', seq)), 10); // a page asked before the send reached the PC
+  assert.deepEqual(shown(), ['#1', '#2', '#3', 'on its way'], 'not on the page: the line stays, after the newest');
+
+  takeNewest('cv_send', [...[1, 2, 3].map((seq) => line('cv_send', seq)), own('cv_send', 4, 'req_a', 'on its way')], 10);
+  assert.deepEqual(shown(), ['#1', '#2', '#3', 'on its way'], 'on the page: once, as the stored message');
+  assert.equal(list.value.filter((message) => message.clientId === 'req_a').length, 1);
+  removePending('req_a');
+});
+
+test('#63: the send resolved before an older page arrives: the stored line is newer than the page and stays, no double', async () => {
+  const { addPending, pendingSends, resolvePending, unsentLines } = await import('../../../src/ui/chat/pending-sends.ts');
+  const list = messagesFor('cv_send2');
+  list.value = [1, 2].map((seq) => line('cv_send2', seq));
+  addPending({ clientId: 'req_b', conversationId: 'cv_send2', body: 'quick one', attachments: [], state: 'sending' });
+  resolvePending('req_b', own('cv_send2', 3, 'req_b', 'quick one'));
+  takeNewest('cv_send2', [1, 2].map((seq) => line('cv_send2', seq)), 10); // asked before the send, answered after it
+  assert.deepEqual(list.value.map((message) => message.body), ['#1', '#2', 'quick one']);
+  assert.equal(unsentLines(pendingSends.value, list.value).length, 0, 'no pending line beside the stored one');
+});
