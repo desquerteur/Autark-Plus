@@ -58,9 +58,9 @@ binary was built from the source tag you are reading.
 ## Feature matrix
 
 One place for everything: what comes from the original Autark, what Autark-Plus adds, and what is still missing or planned on either side.
-As of **4 December 2026** (release **0.4.1**, `main` at `c3acc46`).
+As of **6 December 2026** (release **0.4.2**, `main` at `5287377`).
 
-**Status:** ✅ **Done** – in a released version (0.4.1 or earlier) · ✅ **Done on main** – merged, ships with the next release ·
+**Status:** ✅ **Done** – in a released version (0.4.2 or earlier) · ✅ **Done on main** – merged, ships with the next release ·
 🔄 **In progress** – being built or merged · 🗓️ **Planned** – has an issue, not started · ⏭️ **Not taken** – on purpose, reason given
 
 **Upstream:** Autark-Plus extras and fixes that fit the original are proposed to it as issues on [teydra/OpenAutark](https://github.com/teydra/OpenAutark/issues) (#7–#29, filed 21 November 2026); the *Upstream* column links the issue or says why a row was not proposed.
@@ -223,17 +223,17 @@ These are extras rather than fixes. Each keeps its issue and is ported when it f
 | --- | --- | --- |
 | Feedback closes and sends even when the runtime is stuck; private screenshots covered | 🔄 Ready, not on main yet | [#55](https://github.com/desquerteur/Autark-Plus/issues/55) |
 | Person schedules pick a PC that is awake | 🔄 Ready, not on main yet | [#61](https://github.com/desquerteur/Autark-Plus/issues/61) |
-| Quests, task calendar, checklists and cards | 🔄 In progress | [#53](https://github.com/desquerteur/Autark-Plus/issues/53) |
+| Quests, task calendar, checklists and cards | 🔄 In progress – checklists, linked child tasks and bundled "Waiting on you" cards in 0.4.2 | [#53](https://github.com/desquerteur/Autark-Plus/issues/53) |
 | Sign in after a Windows restart, screen locked again | 🗓️ Later | [#40](https://github.com/desquerteur/Autark-Plus/issues/40) |
 | Reliable reconnect, version repair and settings sync between PCs | 🗓️ Later | [#41](https://github.com/desquerteur/Autark-Plus/issues/41) |
 | Task guidance: checklist, waits, bundled questions | 🗓️ Later | [#37](https://github.com/desquerteur/Autark-Plus/issues/37) |
 | Mirror home projects and browser state to other PCs | 🗓️ Later | [#43](https://github.com/desquerteur/Autark-Plus/issues/43) |
 | Fewer background CLI checks | 🗓️ Later | [#47](https://github.com/desquerteur/Autark-Plus/issues/47) |
-| Reorder the sidebar; quota rail for every plan | 🗓️ Later | [#49](https://github.com/desquerteur/Autark-Plus/issues/49) |
-| CSV / TSV read view | 🗓️ Later | [#50](https://github.com/desquerteur/Autark-Plus/issues/50) |
+| Reorder the sidebar; quota rail for every plan | ✅ Done in 0.4.2 | [#49](https://github.com/desquerteur/Autark-Plus/issues/49) |
+| CSV / TSV read view | ✅ Done in 0.4.2 | [#50](https://github.com/desquerteur/Autark-Plus/issues/50) |
 | Static AppImage runtime | 🗓️ Later | [#58](https://github.com/desquerteur/Autark-Plus/issues/58) |
 | Homes and accounts on all own PCs by default | 🗓️ Later | [#62](https://github.com/desquerteur/Autark-Plus/issues/62) |
-| Chat list: search, archive, faster sending | 🗓️ Later | [#63](https://github.com/desquerteur/Autark-Plus/issues/63) |
+| Chat list: search, archive, faster sending | ✅ Done in 0.4.2 | [#63](https://github.com/desquerteur/Autark-Plus/issues/63) |
 | Share browser views with other PCs | 🗓️ Later | [#65](https://github.com/desquerteur/Autark-Plus/issues/65) |
 | Updated prompts, modes and shipped skills | 🗓️ Later | [#67](https://github.com/desquerteur/Autark-Plus/issues/67) |
 | Connector result projections | 🗓️ Later | [#69](https://github.com/desquerteur/Autark-Plus/issues/69) |
