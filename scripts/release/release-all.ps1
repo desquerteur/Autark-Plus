@@ -86,7 +86,10 @@ if ('android' -notin $Skip) {
         $sdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk'
         if (Test-Path $sdk) { $env:ANDROID_HOME = $sdk; $env:ANDROID_SDK_ROOT = $sdk } else { throw 'ANDROID_HOME is not set and no SDK in %LOCALAPPDATA%\Android\Sdk.' }
     }
-    Run 'build signed Android APK' { & (Join-Path $root 'apps/android/build.ps1') -Release }
+    # A child process: build.ps1 and its host tests run under ErrorActionPreference=Stop, where Windows PowerShell 5.1
+    # turns a Java stderr log line (org.webrtc.Logging) into a terminating error once Run redirects 2>&1 (v0.4.2 build,
+    # 6 Dec 2026). Across a process boundary stderr stays text and the exit code decides.
+    Run 'build signed Android APK' { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'apps/android/build.ps1') -Release }
     $apkDir = Join-Path $root 'apps/android/app/build/outputs/apk/release'
     Copy-Item (Join-Path $apkDir 'autark-android.apk') $out
     $rec = Get-Content (Join-Path $apkDir 'autark-android.json') -Raw | ConvertFrom-Json
