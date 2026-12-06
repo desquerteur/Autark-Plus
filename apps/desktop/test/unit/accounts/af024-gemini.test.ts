@@ -63,7 +63,10 @@ test('Gemini API: a 429 body\'s own wait and daily quota reach the limit error; 
   await assert.rejects(call(MINUTE_BODY), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'rate_limited' && error.data.retryAfterMs === 12_000);
   await assert.rejects(call(MINUTE_BODY, { 'retry-after': '3' }), (error: unknown) => error instanceof HttpEngineError && error.data.retryAfterMs === 3000);
   await assert.rejects(call(DAILY_BODY), (error: unknown) => error instanceof HttpEngineError && quotaOf(error.data.details)?.daily === true
-    && quotaOf(error.data.details)?.perModel === true && (error.data.retryAfterMs ?? 0) > HOUR && !JSON.stringify(error.data).includes('generate_content'));
+    // The wait runs to the real next midnight Pacific time, so it is anything from a moment to a day (it was minutes when
+    // the gate ran at 23:45 PT on 6 Dec 2026) – the bound, not a fixed hour, is what holds at every time of day.
+    && quotaOf(error.data.details)?.perModel === true && (error.data.retryAfterMs ?? 0) > 0 && (error.data.retryAfterMs ?? 0) <= 25 * HOUR
+    && !JSON.stringify(error.data).includes('generate_content'));
   await assert.rejects(call('not json at all'), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'rate_limited' && error.data.retryAfterMs === undefined);
 });
 
