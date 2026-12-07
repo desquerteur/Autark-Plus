@@ -50,7 +50,10 @@ final class UpdateRelease {
 
     static Map<String, Object> newer(String json, long installed, boolean lite) {
         Map<String, Object> release;
-        try { release = Json.object(json); } catch (IllegalArgumentException error) { return null; }
+        // Feeds v0.3.10–v0.4.2 were written with a UTF-8 BOM (Windows PowerShell 5.1), which new String(bytes, UTF_8)
+        // keeps as U+FEFF and Json rejects; a published feed must never again silence every install's update.
+        if (json != null && json.startsWith("﻿")) json = json.substring(1);
+        try { release = Json.object(json); } catch (IllegalArgumentException | NullPointerException error) { return null; }
         String url = Json.str(release, "url");
         if (Json.num(release, "versionCode", -1) <= installed || url == null || !url.startsWith(BASE)) return null;
         if (lite && (!"lite".equals(Json.str(release, "channel")) || !url.endsWith("/autark-android-lite.apk"))) return null;

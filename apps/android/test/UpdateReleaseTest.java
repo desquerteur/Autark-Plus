@@ -70,6 +70,18 @@ public final class UpdateReleaseTest {
         check(!UpdateRelease.verified(bare, sha, 3715286));
         java.util.Map<String, Object> huge = UpdateRelease.newer(lite.replace("{", "{\"sha256\":\"" + sha + "\",\"bytes\":999999999,"), 5, true);
         check(UpdateRelease.route(huge) == UpdateRelease.Route.BROWSER);
+
+        // The published v0.4.2 feed as served (UTF-8 BOM, CRLF, PowerShell's spacing) is read, not rejected; the feed
+        // release-all writes from 0.4.3 on (no BOM, LF, with bytes and signer) downloads by itself.
+        String served = "﻿{\r\n    \"versionCode\":  402,\r\n    \"versionName\":  \"0.4.2\",\r\n    \"sha256\":  \"14b4e368a2617546f70cc9e579ed85eadbeb4826a8a39d72d667885e83a71b82\",\r\n    \"url\":  \"https://github.com/desquerteur/Autark-Plus/releases/download/v0.4.2/autark-android.apk\"\r\n}\r\n";
+        java.util.Map<String, Object> asServed = UpdateRelease.newer(served, 401, false);
+        check(asServed != null && "0.4.2".equals(com.teydralab.autark.android.relay.Json.str(asServed, "versionName")));
+        check(UpdateRelease.route(asServed) == UpdateRelease.Route.BROWSER); // no bytes: the old feed could not download
+        String written = served.substring(1).replace("\r\n", "\n").replace("\"url\"", "\"bytes\":  11847054,\n    \"signer\":  \"477f1a5ace17cd26be25ae30a7905ad5b96f5424bff8875754703de1d6004262\",\n    \"url\"");
+        java.util.Map<String, Object> fixed = UpdateRelease.newer(written, 401, false);
+        check(fixed != null && UpdateRelease.route(fixed) == UpdateRelease.Route.DOWNLOAD && UpdateRelease.bytes(fixed) == 11847054);
+        check(UpdateRelease.newer(served, 402, false) == null);
+        check(UpdateRelease.newer("﻿", 5, false) == null && UpdateRelease.newer(null, 5, false) == null);
         check(UpdateRelease.percent(0, 100) == 0 && UpdateRelease.percent(42, 100) == 42 && UpdateRelease.percent(100, 100) == 100);
         check(UpdateRelease.percent(150, 100) == 100 && UpdateRelease.percent(5, -1) == 0);
         check(UpdateRelease.hex(new byte[] { 0, 15, (byte) 255 }).equals("000fff"));

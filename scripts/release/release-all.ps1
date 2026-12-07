@@ -93,8 +93,13 @@ if ('android' -notin $Skip) {
     $apkDir = Join-Path $root 'apps/android/app/build/outputs/apk/release'
     Copy-Item (Join-Path $apkDir 'autark-android.apk') $out
     $rec = Get-Content (Join-Path $apkDir 'autark-android.json') -Raw | ConvertFrom-Json
-    [ordered]@{ versionCode = $rec.versionCode; versionName = $rec.versionName; sha256 = $rec.sha256; url = "https://github.com/$Repo/releases/download/$Tag/autark-android.apk" } |
-        ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $out 'latest-android.json')
+    # The feed installed apps read (UpdateRelease.newer/route): UTF-8 without BOM and with LF – Set-Content -Encoding utf8
+    # under Windows PowerShell 5.1 wrote a BOM that the app's JSON parser rejects, so no 0.3.10+ install saw an update
+    # (found 7 Dec 2026). bytes is required for the automatic download (Route.DOWNLOAD checks SHA-256 and size); without
+    # it the app only offers the APK's address in the browser.
+    $feed = [ordered]@{ versionCode = $rec.versionCode; versionName = $rec.versionName; sha256 = $rec.sha256; bytes = $rec.bytes; signer = $rec.signer; url = "https://github.com/$Repo/releases/download/$Tag/autark-android.apk" }
+    if (-not ($feed.bytes -gt 0) -or $feed.sha256 -notmatch '^[0-9a-f]{64}$') { throw 'autark-android.json lacks sha256 or bytes; the update feed would not download by itself.' }
+    [IO.File]::WriteAllText((Join-Path $out 'latest-android.json'), (($feed | ConvertTo-Json) -replace "`r`n", "`n") + "`n", [Text.UTF8Encoding]::new($false))
 }
 
 # ---- Checksums + release.json
