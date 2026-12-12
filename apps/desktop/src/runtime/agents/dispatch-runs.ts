@@ -362,6 +362,7 @@ export async function setModelInTurn(services: RuntimeServices, entry: RunEntry,
   const engine = entry.control.engine;
   const route = entry.route;
   const to = services.catalog.get(target.modelId);
+  if (entry.control.exactRoute) return false; // no in-turn retuning of a locked request
   if (!engine?.setModel || !route?.accountId || !to || to.engine !== engine.id || route.engine !== engine.id || !to.accounts.includes(route.accountId)) return false;
   const effort = target.effort ?? route.effort;
   try {

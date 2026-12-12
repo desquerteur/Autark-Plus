@@ -10,9 +10,9 @@
 // Owns: parsing these answers and the set of listed models that hear audio. Never: starts or stops a server,
 // stores accounts or limits (AccountService does), or reads token files.
 
-import type { AccountCheck, EngineModel } from '../types.ts';
+import type { AccountCheck, EngineModel, EngineTurnInput } from '../types.ts';
 import type { RpcClient } from './rpc.ts';
-import { isRecord, normalizeEffort, str } from '../shared.ts';
+import { isRecord, nearestEffort, normalizeEffort, str } from '../shared.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { readRateLimits } from './limits-read.ts';
 
@@ -30,6 +30,40 @@ export function codexHearsAudio(model: string): boolean {
 export async function codexHearsAudioNow(rpc: Pick<RpcClient, 'request'>, model: string): Promise<boolean> {
   if (!LISTED.has(model)) await listCodexModels(rpc, new Map()).catch(() => undefined);
   return HEARING.has(model);
+}
+
+/** Ordinary requests keep the legacy best-effort mapping. Exact requests never read the shared cache. */
+export function codexWireEffort(input: EngineTurnInput, efforts: Map<string, string[]>): string | undefined {
+  if (input.exactRoute) return input.effort;
+  const supported = efforts.get(input.model) ?? [];
+  return supported.length ? nearestEffort(input.effort, supported) : input.effort === 'max' ? 'xhigh' : input.effort;
+}
+
+/** A non-generating model/list on this account's server, not the last account's normalized catalog.
+ * A missing, ambiguous or stale listing must not turn a restricted request into a nearest-effort call. */
+export async function exactCodexEffort(rpc: Pick<RpcClient, 'request'>, input: EngineTurnInput): Promise<boolean> {
+  const exact = input.exactRoute;
+  if (!exact || exact.model !== 'codex:' + input.model || exact.effort !== input.effort ||
+      (exact.accountId && exact.accountId !== input.account.id)) return false;
+  // Do not join the filtered catalog to a model-keyed map: a hidden duplicate can overwrite it.
+  let found = false;
+  let cursor: string | null = null;
+  for (let n = 0; n < 2; n++) {
+    const page: { data?: unknown[]; nextCursor?: string | null } | undefined = await rpc.request<{
+      data?: unknown[]; nextCursor?: string | null;
+    }>('model/list', { limit: 100, includeHidden: false, cursor }).catch(() => undefined);
+    if (!Array.isArray(page?.data)) return false;
+    for (const row of page.data) {
+      if (!isRecord(row) || row.model !== input.model || row.hidden === true) continue;
+      if (found || (row.hidden !== undefined && row.hidden !== false) || !Array.isArray(row.supportedReasoningEfforts) ||
+          !row.supportedReasoningEfforts.some(item => isRecord(item) && item.reasoningEffort === exact.effort)) return false;
+      found = true;
+    }
+    if (page.nextCursor == null) return found;
+    if (typeof page.nextCursor !== 'string' || !page.nextCursor) return false;
+    cursor = page.nextCursor;
+  }
+  return false; // truncated: cannot rule out a duplicate on a later page
 }
 
 /** The visible models (at most 200 read); `efforts` gets each model's supported reasoning efforts as Codex names them. */

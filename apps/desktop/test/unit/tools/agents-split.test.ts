@@ -192,3 +192,17 @@ test('lean, teaching when and how, found by tools.find, and its steps read "Spli
   assert.equal(stepText(stepLabel('agents.split_merge', undefined, { summary: 'Discard part #1 "Docs" (wf/split-docs-abc123, 2 files): delete its branch and folder' })), 'Discarded split part');
   assert.equal(stepLabel('agents.split_merge', {}).kind, 'agent');
 });
+
+test('agents.split passes the trusted route separately and accepts only complete part constraints', async () => {
+  const r = rig();
+  const exactRoute = { model: 'codex:gpt-6.3-astra', effort: 'high' } as const;
+  const child = { ...exactRoute, accountId: 'acct_test' };
+  const args = { goal: 'Test', parts: [{ ...TWO[0], exactRoute: child }] };
+  assert.equal((await r.call('agents.split', args, { exactRoute })).failed, false);
+  assert.deepEqual(r.created[0].ctx.exactRoute, exactRoute);
+  assert.deepEqual(r.created[0].input.parts[0].exactRoute, child);
+  for (const bad of [{ model: child.model }, { ...child, fallback: true }, { ...child, effort: 'wrong' }]) {
+    assert.equal((await r.call('agents.split', { goal: 'Test', parts: [{ ...TWO[0], exactRoute: bad }] })).failed, true);
+  }
+  assert.equal(r.created.length, 1);
+});

@@ -68,6 +68,14 @@ export class StallWatch {
   private overrunError: WorkforceError | undefined;
   private overran = false;
   private off = false;
+  private mismatch?: WorkforceError;
+
+  cutMismatch(): void {
+    if (this.ended || this.signal.aborted) return;
+    this.mismatch = new WorkforceError('forbidden', 'The engine changed the required model or effort. Work stopped.');
+    this.stop();
+    this.cut.abort(this.mismatch);
+  }
 
   constructor(deps: StallWatchDeps) {
     this.deps = deps;
@@ -106,6 +114,7 @@ export class StallWatch {
 
   /** The error of the watch's own cut (silence: stallError; ceiling: the overrun's; switch-off); undefined while it has not cut. */
   get cutError(): WorkforceErrorData | undefined {
+    if (this.mismatch) return this.mismatch.toData();
     if (this.off) return { code: 'unavailable', message: SWITCHED_OFF_MESSAGE, details: { switchedOff: true } };
     if (this.fired) return stallError();
     return this.overran && this.overrunError ? { code: 'internal', message: this.overrunError.message, details: { overlong: true } } : undefined;

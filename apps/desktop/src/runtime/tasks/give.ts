@@ -21,7 +21,8 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import type { Effort } from '../../shared/model/providers.ts';
+import { taskExact } from './exact.ts';
+import type { ExactRoute } from '../../shared/model/providers.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { NotificationInput, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -104,7 +105,7 @@ function candidates(t: TaskServiceImpl, by: string, team?: string): Array<{ id: 
  * "team": the one owner Autark picks now (see the header). `team` (the composer's team label) narrows it to that
  * team's agents. Never undefined: the responsible manager, else the giver (an agent), else the person.
  */
-export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'>, by: string, team?: string): Promise<Receiver> {
+export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'>, by: string, team?: string, exactRoute?: ExactRoute): Promise<Receiver> {
   const s = t.s;
   const fallback = (): Receiver => {
     const found = s.org ? responsibleManager(s.org, task.spaceId) : undefined;
@@ -119,6 +120,7 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   };
   const options = candidates(t, by, team);
   if (team && options.length === 1) return receiverOf(options[0].id, by);
+  if (exactRoute) return fallback(); // Never send restricted work to the decision model.
   let ready = false;
   try { ready = Boolean(s.decisions?.available()); } catch { ready = false; }
   if (!ready || options.length < 2) return fallback();
@@ -138,6 +140,7 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
 }
 
 export interface GiveInput {
+  exactRoute?: ExactRoute;
   note?: string;
   /** The effort the work needs from here on, for an agent receiver. */
   route?: Omit<NextRoute, 'at' | 'reason'>;
@@ -152,6 +155,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   if (to.kind === 'team') throw new WorkforceError('bad_request', 'Pick the owner first (pickOwner).');
   const s = t.s;
   const before = t.require(id);
+  const exactRoute = taskExact(s.catalog, before.ledger.exactRoute, input.exactRoute, input.route);
   if (isFinished(before.status)) throw new WorkforceError('conflict', 'This task is already finished.', { details: { taskId: id } });
   if (to.kind === 'agent') {
     const agent = s.org?.get(to.id);
@@ -177,7 +181,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
     const { givenIn: _before, ...ledger } = draft.ledger; // a new giver hears it where it gave it
     const givenIn = input.givenIn && input.givenIn !== draft.conversationId ? input.givenIn : undefined;
-    draft.ledger = { ...ledger, movedAt: now, stalls: 0, ...(givenIn ? { givenIn } : {}), ...(input.fact ? { facts: [...(draft.ledger.facts ?? []), input.fact].slice(-20) } : {}) };
+    draft.ledger = { ...ledger, ...(exactRoute ? { exactRoute } : {}), movedAt: now, stalls: 0, ...(givenIn ? { givenIn } : {}), ...(input.fact ? { facts: [...(draft.ledger.facts ?? []), input.fact].slice(-20) } : {}) };
     draft.nextAt = nextLook(draft, now, t.openPieces(draft));
     recordChange(draft, before, by, 'give', now);
   });

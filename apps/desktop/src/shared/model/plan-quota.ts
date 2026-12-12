@@ -25,6 +25,12 @@ export function extraUsageAllowed(account: Account): boolean {
   return account.extraUsage === true && accountCharge(account) === 'plan';
 }
 
+/** Exact dispatch never spends past an applicable exhausted window, even if its reset is unknown. */
+export function exactQuotaBlocked(limits: AccountLimits | undefined, now: number, model: string): boolean {
+  return limits?.windows.some(w => windowApplies(w.name, model) && w.usedPercent >= 100 &&
+    (w.resetsAt === undefined || !Number.isFinite(w.resetsAt) || w.resetsAt > now)) === true;
+}
+
 /** Latest reset among exhausted windows that apply. Without a model, only account-wide limits count. */
 export function quotaResetAt(limits: AccountLimits | undefined, now: number, model?: string): number | undefined {
   let reset: number | undefined;

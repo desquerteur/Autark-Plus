@@ -35,11 +35,11 @@ import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './
 import { dropThread } from './terminals.ts'; // L3 / C4: a thread nobody resumes leaves with its background commands
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { imageThread, openAgentThread, startHelperThread, untilStopped } from './helper-thread.ts';
-import { ERR, ToolNames, nearestEffort, sameFolder, str } from '../shared.ts';
+import { ERR, ToolNames, sameFolder, str } from '../shared.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { consumeResetCredit } from './reset-credit.ts';
-import { listCodexModels, readCodexAccount } from './reads.ts';
+import { codexWireEffort, exactCodexEffort, listCodexModels, readCodexAccount } from './reads.ts';
 
 export { threadGone } from './rpc.ts'; // Wave 2 (it lives with RpcError's codes)
 /** Our tools as Codex dynamic tools (wire names, as at thread/start). */
@@ -171,8 +171,8 @@ export class CodexEngine implements Engine {
       return { text: '', stop: 'error', error: ERR.unavailable(codexStartupMessage(error)) };
     }
     const names = new ToolNames(input.tools);
-    const supported = this.efforts.get(input.model) ?? [];
-    const effort = supported.length ? nearestEffort(input.effort, supported) : input.effort === 'max' ? 'xhigh' : input.effort;
+    if (input.exactRoute && !await exactCodexEffort(rpc, input)) return { text: '', stop: 'error', error: ERR.unavailable('Codex did not confirm the exact model and effort on this account. No turn started.') };
+    const effort = codexWireEffort(input, this.efforts);
     const loaded = this.loaded.get(input.account.id) ?? new Map<string, string>();
     this.loaded.set(input.account.id, loaded);
     const threadSettings = await this.settings(input);

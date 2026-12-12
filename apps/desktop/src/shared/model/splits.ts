@@ -8,7 +8,7 @@
 // Owns: the split, group and view shapes, the limits, the split thread key and the split.upserted event shape.
 // Never: behaviour (runtime/splits/**), a second identity – a split is always its parent agent.
 
-import type { Effort, EngineId } from './providers.ts';
+import type { Effort, EngineId, ExactRoute } from './providers.ts';
 import type { Run } from './runs.ts';
 import type { Origin } from './origin.ts';
 
@@ -26,7 +26,7 @@ export const SPLIT_LIMITS = { partsPerCall: 12, activeGroupsPerAgent: 3, running
 
 /** One part as the agent asks for it (agents.split input). B-083: `temperature` (0..2) like model and effort – engines that take one send it. */
 export interface SplitPartInput { title: string; brief: string; returns?: string; context?: SplitContext;
-  model?: string; effort?: Effort; temperature?: number; after?: number[]; worktree?: boolean; chat?: string }
+  model?: string; effort?: Effort; exactRoute?: ExactRoute; temperature?: number; after?: number[]; worktree?: boolean; chat?: string }
 
 /** How a split's session was seeded (set at its first start). F26: 'ledger' – from its own copy of its parent's record, condensed by its subconscious (splits/fork.ts). */
 export interface SplitFork { how: 'native' | 'ledger' | 'text' | 'fresh'; engine?: EngineId; accountId?: string; parentRef?: string }
@@ -47,7 +47,7 @@ export interface SplitGroup { id: string; agentId: string; parentRunId: string; 
   parts: number; createdAt: number; startedAt?: number; endedAt?: number; gatheredAt?: number; parentSession?: SplitParentSession }
 
 export interface Split { id: string; groupId: string; agentId: string; idx: number /* 1-based */; of: number;
-  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number;
+  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; exactRoute?: ExactRoute; temperature?: number;
   after: number[]; worktree: boolean; /** The chat this part's work is for (its run's conversation_id). */ chat?: string; status: SplitStatus; attempts: number; error?: string; fork?: SplitFork;
   branch?: { name: string; stat?: string; merged?: 'merged' | 'discarded' | 'conflict' };
   createdAt: number; startedAt?: number; endedAt?: number;
@@ -63,7 +63,7 @@ export interface SplitGroupView extends SplitGroup { splits: SplitView[]; costUs
 /** What a split turn carries (TurnRequest.split / TurnPlan.split / ToolContext.split). */
 export interface SplitTurn { splitId: string; groupId: string; idx: number; of: number; title: string; parentRunId: string;
   parentThread: string; parentConversationId?: string; parentTaskId?: string; context: SplitContext; modeKey?: string;
-  cwd?: string; model?: string; effort?: Effort; temperature?: number; firstTurn: boolean;
+  cwd?: string; model?: string; effort?: Effort; exactRoute?: ExactRoute; temperature?: number; firstTurn: boolean;
   /** The chat this part's work is for (Split.chat): its run carries it as its conversation_id. */
   chat?: string;
   /** B-080: the group's recorded parent session (SplitGroup.parentSession) – what a 'fork' part forks. */

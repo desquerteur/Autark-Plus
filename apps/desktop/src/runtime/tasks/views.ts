@@ -18,6 +18,7 @@ export function taskViews(
     if (chat && !titles.has(chat)) titles.set(chat, titleOf(chat));
     return {
       ...task, steps: own,
+      ...(task.ledger.exactRoute !== undefined ? { exactRoute: task.ledger.exactRoute } : {}),
       progress: { done: own.filter(step => step.status === 'done').length, total: own.length },
       conversationTitle: chat ? titles.get(chat) ?? '' : '',
       running: running(task.id),

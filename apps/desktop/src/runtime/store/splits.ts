@@ -32,8 +32,8 @@ export interface SplitQuery {
   statuses?: readonly SplitStatus[];
 }
 
-/** What updateSplit may change (identity, place in the group and creation time never change). */
-export type SplitPatch = Partial<Omit<Split, 'id' | 'groupId' | 'agentId' | 'idx' | 'of' | 'createdAt'>>;
+/** What updateSplit may change (identity, place in the group, exact route and creation time never change). */
+export type SplitPatch = Partial<Omit<Split, 'id' | 'groupId' | 'agentId' | 'idx' | 'of' | 'createdAt' | 'exactRoute'>>;
 /** What updateGroup may change. */
 export type SplitGroupPatch = Partial<Pick<SplitGroup, 'status' | 'startedAt' | 'endedAt' | 'gatheredAt' | 'cwd' | 'modeKey' | 'ultra' | 'parentSession'>>;
 
@@ -115,6 +115,8 @@ function toSplit(row: Row): Split {
     returns: opt<string>(row.returns),
     context: row.context as Split['context'],
     model: opt<string>(row.model),
+    // Fail closed on bad JSON: the usual forgiving JSON reader would silently clear a constraint.
+    exactRoute: row.exact_route == null ? undefined : JSON.parse(String(row.exact_route)) as Split['exactRoute'],
     effort: opt<Split['effort']>(row.effort),
     temperature: optNumber(row.temperature),
     chat: opt<string>(row.chat),
@@ -182,12 +184,12 @@ export class SplitRepo {
     return this.db.all(sql, params).map(toGroup);
   }
 
-  /** Insert or replace a split's stored fields (its `of` is derived, never written). */
+  /** Insert or replace a split's stored fields except its insert-only exact route (`of` is derived). */
   saveSplit(split: Split): void {
     this.db.run(
       `INSERT INTO splits (id, group_id, agent_id, idx, title, brief, returns, context, model, effort, temperature, "after", worktree,
-         fork, branch, status, attempts, error, created_at, started_at, ended_at, chat, gathered_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         fork, branch, status, attempts, error, created_at, started_at, ended_at, chat, gathered_at, exact_route)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET title = excluded.title, brief = excluded.brief, returns = excluded.returns,
          context = excluded.context, model = excluded.model, effort = excluded.effort, temperature = excluded.temperature,
          "after" = excluded."after",
@@ -197,7 +199,7 @@ export class SplitRepo {
       [
         split.id, split.groupId, split.agentId, split.idx, split.title, split.brief, nul(split.returns), split.context,
         nul(split.model), nul(split.effort), nul(split.temperature), toJson(split.after ?? []), split.worktree ? 1 : 0, jsonOrNull(split.fork),
-        jsonOrNull(split.branch), split.status, split.attempts, nul(split.error), split.createdAt, nul(split.startedAt), nul(split.endedAt), nul(split.chat), nul(split.gatheredAt),
+        jsonOrNull(split.branch), split.status, split.attempts, nul(split.error), split.createdAt, nul(split.startedAt), nul(split.endedAt), nul(split.chat), nul(split.gatheredAt), jsonOrNull(split.exactRoute),
       ],
     );
   }

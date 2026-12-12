@@ -4,11 +4,11 @@
 // und nicht in dem Task"): a question to a person is a line in the chat, and my task waits on who. A receiver is named as a chat names a member (an
 // id, a guessed id, a name; chat-joins.ts namedMembers), or "me" / "team". Each result says the planned next look in my
 // words, so I never plan my own re-check. A task I cannot find comes back with my open tasks.
-// KI-Runde 17.11.2026: a request on a task is an effort, never a model (the receiver stays on the model it is on –
-// a model is named where a context starts: agents.split, agents.create); dueAt is a date the world sets; one
+// A preference on a task is effort only. An opt-in exact route is a constraint instead: it follows the work and
+// cannot be weakened by a new owner or by creating a separate task. dueAt is a date the world sets; one
 // tasks.update carries state, fact and plan together; a fact holds 2,000 characters.
 // Owns: those six tools, the dedupe of the same open ask, the depth limit of pieces given on.
-// Never: an alias of an old argument name, or a mode or a model on a task (both are the agent's own).
+// Never: an alias of an old argument name, or a mode or model preference on a task.
 
 import type { ToolContext, ToolDef } from '../types.ts';
 import { CHAT_ID_PROPERTY, EFFORT_PROPERTY, TASK_ID_PROPERTY, WHEN_PROPERTY, failure, json, text } from '../types.ts';
@@ -16,7 +16,9 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
 import { UNFINISHED, isFinished, type Evidence, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
-import type { Effort } from '../../../shared/model/providers.ts';
+import { exactRouteSchema, mergeExact } from '../../routing/exact.ts';
+import { coversExact, taskExact } from '../../tasks/exact.ts';
+import type { Effort, ExactRoute } from '../../../shared/model/providers.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { reachRefusal } from '../../projects/isolation.ts'; // AF-026
 import { chatIfAny, clip, defineTool, internal, parseWhen, resolveChat } from './util.ts';
@@ -103,7 +105,7 @@ function openAsk(ctx: ToolContext, title: string, at: { owner: string; parentId?
 
 type CreateArgs = {
   title: string; to?: string; doneWhen?: string; notes?: string; plan?: string[]; parentId?: string; dependsOn?: string[]; dueAt?: string;
-  priority?: number; widget?: Record<string, unknown>; estimateMin?: number; effort?: Effort; chatId?: string;
+  priority?: number; widget?: Record<string, unknown>; estimateMin?: number; effort?: Effort; exactRoute?: ExactRoute; chatId?: string;
 };
 
 const createTool = defineTool<CreateArgs>({
@@ -123,7 +125,7 @@ const createTool = defineTool<CreateArgs>({
       priority: { type: 'integer', minimum: 0, maximum: 2, description: '0 normal, 1 high (a person sees it above their input), 2 urgent.' },
       widget: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'], description: 'How a person answers: an ask block – choice, form, confirm, checklist, record, upload, review, timer.' },
       estimateMin: { type: 'integer', minimum: 5, maximum: 720, description: "Minutes a person needs; it goes into the person's calendar." },
-      effort: EFFORT_PROPERTY, chatId: CHAT_ID_PROPERTY,
+      effort: EFFORT_PROPERTY, exactRoute: exactRouteSchema, chatId: CHAT_ID_PROPERTY,
     },
     required: ['title'], additionalProperties: false,
   },
@@ -154,11 +156,13 @@ const createTool = defineTool<CreateArgs>({
     if (outside) return failure(`Nothing was created. ${outside}`);
     const others = to !== ctx.agent.id;
     const parentId = args.parentId === 'none' ? undefined : args.parentId ?? (others ? ctx.taskId : undefined);
-    if (parentId) requireTask(ctx, parentId);
+    const parent = parentId ? requireTask(ctx, parentId) : undefined;
+    const exactRoute = taskExact(ctx.services.catalog, mergeExact(ctx.exactRoute, parent?.exactRoute), args.exactRoute, args);
     for (const after of args.dependsOn ?? []) requireTask(ctx, after);
     if (parentId && others && !toPerson && depthOf(ctx, parentId) + 1 >= MAX_PIECE_DEPTH) return failure('This work is already three levels deep: I do this part myself.');
     if (toPerson) {
       const same = openAsk(ctx, args.title, { owner: to, parentId, type: widget?.type });
+      if (same && !coversExact(same.exactRoute, exactRoute)) return failure('The existing ask does not meet the requested exact route.');
       if (same) return answer(ctx, same, { already: true });
     }
     const route = others && !toPerson && args.effort ? { effort: args.effort } : undefined;
@@ -167,7 +171,7 @@ const createTool = defineTool<CreateArgs>({
       title: args.title, ...(notes ? { notes } : {}), ...(args.plan?.length ? { plan: args.plan } : {}), doneWhen: args.doneWhen,
       dueAt: due.at, priority: (args.priority ?? 0) as 0 | 1 | 2, parentId, dependsOn: args.dependsOn, widget,
       ...(args.estimateMin ? { estimateMin: args.estimateMin, estimateSource: 'model' as const } : {}), createdBy: ctx.agent.id,
-      ...(others && ctx.conversationId ? { givenIn: ctx.conversationId } : {}),
+      ...(others && ctx.conversationId ? { givenIn: ctx.conversationId } : {}), ...(exactRoute ? { exactRoute } : {}),
     }, to, route ? { route } : {});
     // The person's own to-do with a time or an estimate goes into their calendar now (dueAt is when they do it).
     const placed = to === HUMAN_ID && (due.at !== undefined || args.estimateMin) ? placeOnMyDay(ctx, task.id, due.at, args.estimateMin) : undefined;
@@ -200,7 +204,7 @@ const giveTool = defineTool<{ taskId?: string; to: string; note?: string; effort
     const task = requireTask(ctx, args.taskId ?? ctx.taskId);
     const to = receiverOf(ctx, args.to);
     if (typeof to !== 'string') return failure(to.refused);
-    const view = await ctx.services.tasks.give(task.id, to, ctx.agent.id, { note: args.note, effort: args.effort, ...(ctx.conversationId ? { givenIn: ctx.conversationId } : {}) });
+    const view = await ctx.services.tasks.give(task.id, to, ctx.agent.id, { note: args.note, effort: args.effort, exactRoute: ctx.exactRoute, ...(ctx.conversationId ? { givenIn: ctx.conversationId } : {}) });
     return answer(ctx, view);
   },
 });
@@ -237,6 +241,7 @@ const updateTool = defineTool<UpdateArgs>({
   describe: (args, ctx) => internal(`Update task ${args.taskId ?? ctx.taskId ?? ''}`.trim(), args.taskId ?? ctx.taskId),
   async run(args, ctx) {
     const current = requireTask(ctx, args.taskId ?? ctx.taskId);
+    if (args.handOver?.length) mergeExact(current.exactRoute, ctx.exactRoute);
     const patch: Parameters<typeof ctx.services.tasks.update>[1] = {};
     for (const key of ['title', 'notes', 'doneWhen', 'plan', 'fact'] as const) if (args[key] !== undefined) (patch as Record<string, unknown>)[key] = args[key];
     if (args.priority !== undefined) patch.priority = args.priority as 0 | 1 | 2;
@@ -268,7 +273,7 @@ const updateTool = defineTool<UpdateArgs>({
     for (const { item, to } of args.handOver ?? []) {
       const who = receiverOf(ctx, to);
       if (typeof who !== 'string') { notHanded.push(`${item}: ${who.refused}`); continue; }
-      try { await ctx.services.tasks.handOverItem(view.id, item, who, ctx.agent.id, ctx.conversationId ? { givenIn: ctx.conversationId } : {}); } catch (error) { notHanded.push(`${item}: ${error instanceof Error ? error.message : String(error)}`); }
+      try { await ctx.services.tasks.handOverItem(view.id, item, who, ctx.agent.id, { givenIn: ctx.conversationId, exactRoute: ctx.exactRoute }); } catch (error) { notHanded.push(`${item}: ${error instanceof Error ? error.message : String(error)}`); }
     }
     if (args.handOver?.length) view = requireTask(ctx, view.id);
     return answer(ctx, view, { rev: view.rev, ...(notHanded.length ? { notHandedOver: notHanded } : {}) });

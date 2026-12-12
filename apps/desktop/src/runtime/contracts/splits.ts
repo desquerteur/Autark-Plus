@@ -5,6 +5,7 @@
 // Owns: the SplitService interface, the dispatcher's lane members, the run journal's split listings.
 // Never: behaviour.
 
+import type { ExactRoute } from '../../shared/model/providers.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { Run } from '../../shared/model/runs.ts';
 import type { SplitGroupView, SplitPartInput, SplitTurn, SplitView } from '../../shared/model/splits.ts';
@@ -13,7 +14,7 @@ export type { SeedArgs, SeedResult, SeedRoute } from '../splits/fork.ts';
 
 /** Where an agents.split call came from (the calling turn's facts – runtime-set, never the agent's text). */
 export interface SplitCreateContext { agentId: string; runId: string; conversationId?: string; taskId?: string; origin?: Origin;
-  thread: string; modeKey?: string; cwd?: string; split?: SplitTurn /* set when the caller is itself a part – B-083: its new parts join its own group */ }
+  thread: string; exactRoute?: ExactRoute; modeKey?: string; cwd?: string; split?: SplitTurn /* set when the caller is itself a part – B-083: its new parts join its own group */ }
 
 /**
  * How a split's run ended (turn-finish of a split turn). `retryable`: a limit, an outage or an engine error before effects.

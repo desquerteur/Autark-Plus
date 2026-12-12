@@ -174,7 +174,11 @@ export interface ModelInfo {
 }
 
 /** Agent/chat level preference. Router stays inside these bounds. */
+/** Opt-in dispatch constraint, not a model preference. An account lock is independent of model and effort. */
+export interface ExactRoute { readonly model: string; readonly effort: Effort; readonly accountId?: string }
+
 export interface ModelPolicy {
+  exactRoute?: ExactRoute;
   pin?: string; // B-083: the agent's start model (undefined = chosen per task); its own model.set and its subconscious change a turn's model
   /** B-083: who set the start model last and when (the agent reads it in "## Now"; a person's choice on the agent page names that person). */
   pinBy?: { name: string; at: number; self?: boolean };

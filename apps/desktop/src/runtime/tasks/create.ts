@@ -25,6 +25,8 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { nextLook } from './next.ts';
 import { dayFieldsOf } from './patch-fields.ts';
+import type { GiveInput } from './give.ts';
+import { coversExact, taskExact } from './exact.ts';
 import { taskSpace } from './space.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { checklistLedger } from '../../shared/model/task-plan.ts';
@@ -37,6 +39,7 @@ export interface CreateOptions {
   anchorWith?: { authorId: string; attachments?: Attachment[]; meta?: MessageMeta; body?: string };
   /** The run that caused the task (its anchor's meta.fromRun). */
   fromRun?: string;
+  route?: GiveInput['route'];
 }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
@@ -88,14 +91,21 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId: input.conversationId } });
   }
   if (!input.title?.trim()) throw new WorkforceError('bad_request', 'A task needs a title.');
+  const parent = input.parentId ? t.repo.get(input.parentId) : undefined;
+  const exactRoute = taskExact(s.catalog, parent?.ledger.exactRoute, input.exactRoute, options.route);
   const clientId = options.clientId ?? (input.clientId ? `cli:${input.clientId}` : undefined);
   if (clientId) {
     const existing = t.repo.byClientId(clientId);
-    if (existing) return t.views([existing])[0];
+    if (existing && !coversExact(existing.ledger.exactRoute, exactRoute)) {
+      throw new WorkforceError('conflict', 'The existing task does not meet the requested exact route.');
+    }
+    if (existing) {
+      taskExact(s.catalog, existing.ledger.exactRoute, undefined, options.route);
+      return t.views([existing])[0];
+    }
   }
   const assigneeKind = input.assigneeKind ?? (input.assigneeId ? 'agent' : 'human');
   if (assigneeKind === 'team') throw new WorkforceError('bad_request', 'A task gets its owner first (TaskService.createTo picks one for "team").');
-  const parent = input.parentId ? t.repo.get(input.parentId) : undefined;
   if (input.parentId && !parent) throw new WorkforceError('not_found', 'Parent task not found.');
   if (assigneeKind === 'agent' && input.assigneeId && s.org) {
     const owner = s.org.get(input.assigneeId);
@@ -111,7 +121,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const task: Task = {
     id: newId('task', now), title: input.title.trim(), notes: input.notes ?? '',
     status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
-    ledger: { movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}), ...(input.item ? { item: { ...input.item } } : {}), ...(input.givenIn && input.givenIn !== input.conversationId ? { givenIn: input.givenIn } : {}) },
+    ledger: { movedAt: now, ...(exactRoute ? { exactRoute } : {}), ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}), ...(input.item ? { item: { ...input.item } } : {}), ...(input.givenIn && input.givenIn !== input.conversationId ? { givenIn: input.givenIn } : {}) },
     sort: now, rev: 0, createdAt: now, updatedAt: now,
   };
   if (conversationId) {

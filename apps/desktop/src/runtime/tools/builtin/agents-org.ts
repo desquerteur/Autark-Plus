@@ -26,6 +26,7 @@ import path from 'node:path';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { EFFORT_PROPERTY, MODEL_PROPERTY, failure, json } from '../types.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
+import { assertExactChoice, mergeExact } from '../../routing/exact.ts';
 import { pinFor } from './agent-pin.ts';
 import { areaKind } from '../../org/spaces.ts';
 import { SYSTEM_FILE } from '../../../shared/model/agent-core.ts';
@@ -136,6 +137,8 @@ function systemFile(agent: Agent, ctx: ToolContext): SystemFile {
  * route can be read now.
  */
 async function startsOn(ctx: ToolContext, agent: Agent): Promise<string | undefined> {
+  const exact = agent.modelPolicy?.exactRoute;
+  if (exact) return exact.model + ' · ' + exact.effort + ' – exact route required; waits if unavailable';
   try {
     let mode: ModeInfo;
     try { mode = ctx.services.modes.get(agent.mode); } catch { mode = ctx.services.modes.get('general'); }
@@ -165,10 +168,13 @@ async function hire(args: Hire, ctx: ToolContext): Promise<HireResult> {
   const { device, model, effort, ...fields } = args;
   const pc = device === undefined ? undefined : resolveDevice(ctx.services, device);
   if (pc && 'error' in pc) return { ok: false, hire: label, error: pc.error };
-  const pin = model === undefined ? undefined : await pinFor(ctx, model);
-  if (pin && 'error' in pin) return { ok: false, hire: label, error: pin.error };
   try {
-    let agent = org.create({ ...fields, managerId, spaceId: place.spaceId, createdBy: ctx.agent.id });
+    const exactRoute = mergeExact(ctx.exactRoute, ctx.agent.modelPolicy?.exactRoute, org.get(ctx.agent.id)?.modelPolicy?.exactRoute);
+    assertExactChoice(exactRoute, model, effort);
+    const pin = model === undefined ? undefined : await pinFor(ctx, model);
+    if (pin && 'error' in pin) return { ok: false, hire: label, error: pin.error };
+    // Persist the constraint in the first save, before observers can see or wake this hire.
+    let agent = org.create({ ...fields, managerId, spaceId: place.spaceId, createdBy: ctx.agent.id, exactRoute });
     if (pc && !pc.self) agent = org.update(agent.id, { deviceId: pc.id }, { by: ctx.agent.id, runId: ctx.runId, reason: 'home device' }); // this PC is the default (no deviceId)
     if (pin?.pin || effort) {
       // the model is its start model with my name on it, the effort its fixed one – what agents.update sets for a colleague
@@ -177,7 +183,7 @@ async function hire(args: Hire, ctx: ToolContext): Promise<HireResult> {
     }
     const space = agent.spaceId ? org.spaces().find((entry) => entry.id === agent.spaceId)?.name : undefined;
     const ignored = template?.reportsTo === 'human' && (args.role || args.mode || args.instructions);
-    const notes = [ignored ? `${agent.name} works for the person, so role, mode and instructions come from the template. I say anything else in a chat.` : '', pin?.note ?? ''].filter(Boolean).join(' ');
+    const notes = [ignored ? `${agent.name} works for the person, so role, mode and instructions come from the template. I say anything else in a chat.` : '', exactRoute ? '' : pin?.note ?? ''].filter(Boolean).join(' ');
     const runsOn = await startsOn(ctx, agent);
     const system = systemFile(agent, ctx);
     announceHire(ctx, agent, space); // AF-017: the card in this chat and the person's notification

@@ -15,6 +15,7 @@
 // Owns: these hiring rules and the new agent's fields. Never: saves it or emits events
 // (org/service.ts), or reads the database itself – the org facts come from the caller.
 
+import { mergeExact } from '../routing/exact.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { MAX_SYSTEM_MD } from '../../shared/model/agent-core.ts';
 import { newId } from '../../shared/ids.ts';
@@ -102,7 +103,8 @@ export function hiredAgent(input: CreateInput, org: HireFacts): Agent {
   org.checkRoom();
   const creator = input.createdBy;
   const human = isHumanActor(creator); // the owner or (F13) a CEO person hires as the person does; anyone else is an agent
-  if (!human) org.requireActive(creator);
+  const parent = human ? undefined : org.requireActive(creator);
+  const exactRoute = mergeExact(parent?.modelPolicy?.exactRoute, input.exactRoute);
 
   const toHuman = template?.reportsTo === 'human';
   const managerId = toHuman ? undefined : input.managerId ?? (human ? undefined : creator);
@@ -131,7 +133,7 @@ export function hiredAgent(input: CreateInput, org: HireFacts): Agent {
     instructions: '',
     mode: cleanMode(given.mode ?? template?.mode ?? 'general'),
     skills: template ? cleanSkills(template.skills) : [],
-    modelPolicy: {},
+    modelPolicy: exactRoute ? { exactRoute } : {},
     status: 'idle',
     template: template?.key,
     createdBy: creator,

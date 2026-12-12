@@ -63,6 +63,7 @@ import { preview, safeRedact } from '../tools/outputs.ts';
 import { turnCwd } from '../git/records.ts';
 import { accountFailure } from '../accounts/failure.ts';
 import { providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
+import { guardExact } from '../routing/exact-dispatch.ts';
 import { StallWatch } from './stall-watch.ts';
 import { ReasoningLog } from './reasoning-log.ts';
 import { stepLabel, stepText } from '../../shared/text/step-label.ts';
@@ -149,6 +150,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, signal: callSignal,
     status: (note) => { watch.activity(); status(note); },
     ...(plan.origin ? { origin: plan.origin } : {}), ...wakeNoteOf(request),
+    ...(plan.exactRoute ? { exactRoute: plan.exactRoute } : {}),
     ...(plan.split ? { split: plan.split } : {}), // B-057 S15: the parent's chat/task for reads
   };
   // A failover attaches again with its own engine and model.
@@ -194,6 +196,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
 
   const onEvent = (event: EngineEvent) => {
+    if (plan.exactRoute && watch.signal.aborted) return;
+    if (plan.exactRoute && event.type === 'model' && (event.model !== turn.model || event.effort !== plan.exactRoute.effort)) return watch.cutMismatch();
     watch.activity();
     try {
       switch (event.type) {
@@ -340,6 +344,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const lease = turn.engine.caps.mcp ? services.mcp.lease({
     agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
     ...(toolCtx.origin ? { origin: toolCtx.origin } : {}), ...(toolCtx.wakeNote ? { wakeNote: toolCtx.wakeNote } : {}), // B-054: the hub's calls see what started the run too
+    ...(toolCtx.exactRoute ? { exactRoute: toolCtx.exactRoute } : {}),
     ...(toolCtx.split ? { split: toolCtx.split } : {}), // B-057: a split's hub calls carry it too
   }, turn.hubTools) : undefined; // S2: the hub serves the turn's offer (a resumed session's own)
   // A cut (Stop, emergency stop, urgent interrupt at a boundary) ends the hub's calls and refuses late ones at once.
@@ -378,7 +383,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       mcp: lease ? { url: lease.url, token: lease.token } : undefined,
       cwd, ...(access ? { access } : {}),
       onEvent, signal: watch.signal,
-    }, { ...toolCtx, services }, { thread: plan.thread });
+    }, { ...toolCtx, services }, { thread: plan.thread, beforeRun: () => guardExact(services, plan.exactRoute, turn.route, turn) });
   } catch (error) {
     if (request.signal.aborted) result = { text: streamed, stop: 'interrupted' };
     else if (watch.cutError) result = { text: streamed, stop: 'error', error: watch.cutError }; // the stall cut, or B-059's overrun
@@ -403,7 +408,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   result = providerOutage(result, turn.account); // B-059 #184: an engine timeout or a cloud HTTP 500/502/504 is an outage of the account
   // The engine answered the cut as an interrupt (or an error of its own): the stall (B-059: or the overrun) is what happened.
   const cut = watch.cutError;
-  if (cut && !request.signal.aborted && result.stop !== 'done') {
+  if (cut && !request.signal.aborted && (result.stop !== 'done' || cut.code === 'forbidden')) {
     result = { text: streamed, stop: 'error', error: cut, ...(result.session ? { session: result.session } : {}), ...(result.usage ? { usage: result.usage } : {}) };
   }
   if (watch.stalled) {

@@ -19,6 +19,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock, OrgService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { assertExactChoice, mergeExact } from '../routing/exact.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Agent, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
@@ -164,8 +165,8 @@ export class Org implements OrgService {
     return saved;
   }
 
-  update(id: string, patch: Partial<Agent>, _by?: ChangeBy): Agent {
-    return this.edit(this.require(id), patch);
+  update(id: string, patch: Partial<Agent>, by?: ChangeBy): Agent {
+    return this.edit(this.require(id), patch, by?.by === HUMAN_ID);
   }
 
   /**
@@ -283,7 +284,7 @@ export class Org implements OrgService {
   // ---------------------------------------------------------------- helpers
 
   /** Validates and saves an edit (org/patch.ts). */
-  private edit(agent: Agent, patch: Partial<Agent>): Agent {
+  private edit(agent: Agent, patch: Partial<Agent>, human: boolean): Agent {
     const id = agent.id;
     const next = patchedAgent(agent, patch, {
       nameTaken: (name) => this.nameTaken(name, id),
@@ -302,6 +303,15 @@ export class Org implements OrgService {
         }
       },
     });
+    // Only the person's explicit full policy replacement may opt out. Re-read at save, not from a tool's
+    // potentially stale turn snapshot. Omitting a restriction (or just its account) cannot relax it.
+    if (Object.hasOwn(patch, 'modelPolicy')) {
+      const exact = mergeExact(human ? undefined : agent.modelPolicy.exactRoute, next.modelPolicy.exactRoute);
+      if (exact) {
+        assertExactChoice(exact, next.modelPolicy.pin, next.modelPolicy.effort);
+        next.modelPolicy.exactRoute = exact;
+      }
+    }
     next.updatedAt = this.deps.clock.now();
     this.coreFiles?.beforeSave(agent, next); // wave 3: SYSTEM.md first – a refused write saves nothing
     this.agents.save(next);

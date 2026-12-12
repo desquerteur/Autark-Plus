@@ -271,6 +271,69 @@ test('claude status: e-mail and plan from initialize when auth status and get_us
   assert.equal(check.limits, undefined);
 });
 
+const healthyUsage = { rate_limits_available: true, subscription_type: 'max', rate_limits: { five_hour: { utilization: 20 } } };
+
+test('exact Claude blocks fresh exhaustion despite stale healthy stored quota, without a generation spawn', async () => {
+  const model = 'claude-opus-5-5';
+  const init = { models: [{ value: model, supportedEffortLevels: ['high'] }] };
+  const script: import('./claude-fixture.ts').ClaudeScript = { init, usage: healthyUsage };
+  const h = claudeSetup(script);
+  const account = claudeAccount({ plan: 'max', extraUsage: true, limits: {
+    readAt: h.clock.now - 1000, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 20 }],
+  } });
+  await h.engine.listModels(account);
+  const run = () => h.engine.run(input({ account, model, effort: 'high', exactRoute: { model: 'claude:' + model, effort: 'high' } }).input);
+  for (const rate_limits of [
+    { five_hour: { utilization: 100 } },
+    { seven_day: { utilization: 100, resets_at: new Date(h.clock.now + 60000).toISOString() } },
+    { seven_day_opus: { utilization: 100 }, five_hour: { utilization: 40 } },
+    {},
+  ]) {
+    script.usage = { ...healthyUsage, rate_limits };
+    const result = await run();
+    assert.equal(result.stop, 'error');
+    assert.equal(result.error?.retryAfterMs, undefined);
+    assert.equal(h.cli.of('turn').length, 0);
+  }
+  script.usage = { ...healthyUsage, rate_limits: { five_hour: { utilization: 40 }, seven_day_sonnet: { utilization: 100 } } };
+  assert.equal((await run()).stop, 'done');
+  assert.equal(h.cli.of('turn').length, 1);
+});
+
+test('exact Claude cannot omit or clamp an effort, even on a different account', async () => {
+  const script: import('./claude-fixture.ts').ClaudeScript = { usage: healthyUsage, init: { models: [{ value: 'claude-haiku-5-5', supportedEffortLevels: ['high'] }] } };
+  const h = claudeSetup(script);
+  await h.engine.listModels(claudeAccount());
+  const run = (model: string, effort: string, account = claudeAccount()) =>
+    h.engine.run(input({ account, model, effort, exactRoute: { model: 'claude:' + model, effort } }).input);
+  assert.equal((await run('claude-opus-4-1-20250805', 'high')).stop, 'error');
+  assert.equal((await run('claude-haiku-5-5', 'none')).stop, 'error');
+  const good = script.init;
+  script.init = { models: [] };
+  assert.equal((await run('claude-haiku-5-5', 'high', claudeAccount({ id: 'other' }))).stop, 'error');
+  script.init = good;
+  assert.equal(h.cli.of('turn').length, 0);
+  assert.equal((await run('claude-haiku-5-5', 'high')).stop, 'done');
+  assert.equal(flag(h.cli.of('turn')[0].args, '--effort'), 'high');
+});
+
+test('exact Claude rejects stale lastInit, alias inference, ambiguous rows and normalized effort', async () => {
+  const model = 'claude-opus-5-5';
+  const good = { value: model, supportedEffortLevels: ['low'] };
+  const script: import('./claude-fixture.ts').ClaudeScript = { usage: healthyUsage, init: { models: [good] } };
+  const h = claudeSetup(script);
+  await h.engine.listModels(claudeAccount());
+  for (const init of ['error' as const, { models: [] }, { models: [{ ...good, value: 'opus' }] },
+    { models: [{ ...good, supportedEffortLevels: ['minimal'] }] }, { models: [good, good] }]) {
+    script.init = init;
+    h.clock.now += 120_000;
+    await h.engine.listModels(claudeAccount());
+    const result = await h.engine.run(input({ model, effort: 'low', exactRoute: { model: 'claude:' + model, effort: 'low' } }).input);
+    assert.equal(result.stop, 'error', JSON.stringify(init));
+    assert.equal(h.cli.of('turn').length, 0);
+  }
+});
+
 test('claude models: the CLI list with aliases mapped to ids, 1M variants apart, modes and duplicates dropped', async () => {
   const h = claudeSetup({ init: INIT });
   const models = await h.engine.listModels(claudeAccount());

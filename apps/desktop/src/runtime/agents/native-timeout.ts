@@ -23,6 +23,8 @@ interface Timers {
 }
 
 export interface NativeTimeoutOptions {
+  /** Recheck a locked route immediately before each engine segment, including a timeout continuation. */
+  beforeRun?: () => void;
   /** The turn's thread: where decisions wait that could not reach a turn that ended well. */
   thread?: string;
   now?: () => number;
@@ -164,7 +166,11 @@ export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInp
       input.onEvent(value);
     };
     let result: EngineTurnResult;
-    try { result = await engine.run({ ...next, onEvent: event, signal }); }
+    try {
+      options.beforeRun?.();
+      const wire = ctx.exactRoute ? { exactRoute: ctx.exactRoute, checkPlan: options.beforeRun } : {};
+      result = await engine.run({ ...next, ...wire, onEvent: event, signal });
+    }
     finally {
       ended = true;
       for (const call of calls.values()) clear(call);

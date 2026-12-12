@@ -2,7 +2,7 @@
 // Owns: turn input/output, streaming events and capability flags.
 // Never: routing, permissions or persistence – the turn executor (agents/turn.ts) does those.
 
-import type { Account, AccountLimits, Effort, EngineId } from '../../shared/model/providers.ts';
+import type { Account, AccountLimits, Effort, EngineId, ExactRoute } from '../../shared/model/providers.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { SubconsciousTrace, TraceCall } from '../../shared/model/subconscious.ts';
@@ -149,6 +149,9 @@ export type EngineEvent =
   | { type: 'compacted'; before?: number; after?: number; ms?: number };
 
 export interface EngineTurnInput {
+  /** Exact-mode adapters must not translate, omit or clamp effort. Recheck current eligibility just before dispatch. */
+  exactRoute?: ExactRoute;
+  checkPlan?: () => void;
   runId: string;
   agentId: string;
   account: Account;

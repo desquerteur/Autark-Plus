@@ -78,7 +78,7 @@ export interface OrgService {
   list(options?: { includeArchived?: boolean }): Agent[];
   get(id: string): Agent | undefined;
   require(id: string): Agent;
-  create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; createdBy: string }): Agent;
+  create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; createdBy: string; exactRoute?: Agent['modelPolicy']['exactRoute'] }): Agent;
   update(id: string, patch: Partial<Agent>): Agent;
   archive(id: string): void;
   /** O6: an archived agent back – under its old manager while that one is active, else the person. */
@@ -166,7 +166,7 @@ export interface TaskService {
   /** Fields; status 'waiting' with waitingOn sets a wait, 'open' ends it (a person's 'open' reopens finished work); plan, fact. */
   update(id: string, patch: TaskPatch, by: string, rev?: number): TaskView;
   /** Gives the task to `to` (as createTo); the receiver hears at once, the giver hears how it ends. */
-  give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string; givenIn?: string }): Promise<TaskView>;
+  give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; exactRoute?: CreateTaskInput['exactRoute']; fact?: string; givenIn?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
   /** Takes back the latest logged change of a task (or `changeId`) within 24 hours: the fields it changed come back (tasks/changes.ts). */
@@ -194,7 +194,7 @@ export interface TaskService {
   /** Ends a pause: open again, its owner goes on. */
   resume(id: string, by: string): TaskView;
   /** #53 wave B piece 2: hands plan point `itemId` of task `id` to `to` – a linked child task, ticked there when done (tasks/checklist.ts). */
-  handOverItem(id: string, itemId: string, to: string, by: string, options?: { givenIn?: string }): Promise<TaskView>;
+  handOverItem(id: string, itemId: string, to: string, by: string, options?: { givenIn?: string; exactRoute?: CreateTaskInput['exactRoute'] }): Promise<TaskView>;
   /** #53 wave B piece 2b: the person's one answer to a bundled "Waiting on you" card – every task on it stops waiting (tasks/cards.ts). */
   answerCard(input: CardAnswer, by: string): TaskView[];
   /** #53 wave B piece 2b "Later": the card's waits rest with a follow-up at `until`. */

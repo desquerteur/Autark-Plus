@@ -12,26 +12,30 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isFinished, type ChecklistItem, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { readChecklist } from '../../shared/model/task-plan.ts';
+import type { ExactRoute } from '../../shared/model/providers.ts';
+import { coversExact, taskExact } from './exact.ts';
 import type { TaskServiceImpl } from './service.ts';
 
 const ownerOf = (task: Pick<Task, 'assigneeKind' | 'assigneeId'>): string => task.assigneeKind === 'agent' ? task.assigneeId ?? '' : task.assigneeId ?? HUMAN_ID;
 
 /** Hands point `itemId` of task `holderId` to `to` (an agent id, 'human' or a colleague's id); returns the point's task. */
-export async function handOverItem(t: TaskServiceImpl, holderId: string, itemId: string, to: string, by: string, options: { givenIn?: string } = {}): Promise<TaskView> {
+export async function handOverItem(t: TaskServiceImpl, holderId: string, itemId: string, to: string, by: string, options: { givenIn?: string; exactRoute?: ExactRoute } = {}): Promise<TaskView> {
   const holder = t.require(holderId);
   if (isFinished(holder.status)) throw new WorkforceError('conflict', 'This task is finished; its plan stays as it is.', { details: { taskId: holderId } });
   const items = readChecklist(holder.ledger);
   const item = items.find((entry) => entry.id === itemId);
   if (!item) throw new WorkforceError('not_found', `Plan point ${itemId} not found.`, { details: { taskId: holderId, itemId } });
   if (item.done) throw new WorkforceError('conflict', `Plan point ${itemId} is already done.`, { details: { taskId: holderId, itemId } });
+  const exactRoute = taskExact(t.s.catalog, holder.ledger.exactRoute, options.exactRoute);
   const linked = item.taskId ? t.repo.get(item.taskId) : undefined;
   if (linked && !isFinished(linked.status)) {
-    const moved = ownerOf(linked) === to ? t.get(linked.id)! : await t.give(linked.id, to, by, options.givenIn ? { givenIn: options.givenIn } : {});
+    const moved = ownerOf(linked) === to && coversExact(linked.ledger.exactRoute, exactRoute)
+      ? t.get(linked.id)! : await t.give(linked.id, to, by, { givenIn: options.givenIn, exactRoute });
     setItem(t, holder.id, item.id, { owner: ownerOf(moved), taskId: moved.id }, by);
     return moved;
   }
   const task = await t.createTo({
-    title: item.text, createdBy: by, parentId: holder.id, item: { of: holder.id, id: item.id },
+    title: item.text, createdBy: by, parentId: holder.id, exactRoute, item: { of: holder.id, id: item.id },
     notes: `Plan point of "${excerpt(holder.title, 120)}" (${holder.id}); when this is done, the point there is ticked.`,
     ...(holder.conversationId ? { conversationId: holder.conversationId } : {}),
     ...(options.givenIn ? { givenIn: options.givenIn } : {}),

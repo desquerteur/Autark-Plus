@@ -11,10 +11,11 @@
 // Owns: those checks and their texts. Never: writes, starts or routes anything.
 
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
-import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
+import type { Effort, ExactRoute, ModelInfo } from '../../shared/model/providers.ts';
 import { SPLIT_LIMITS, type SplitContext, type SplitGroup, type SplitPartInput } from '../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../contracts/splits.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
+import { assertExactChoice, mergeExact, validateExact } from '../routing/exact.ts';
 import { catalogModel } from '../agents/next-route.ts';
 import { BUSY_GROUPS, type SplitCore } from './core.ts';
 
@@ -24,7 +25,7 @@ export const TEMPERATURE_MAX = 2;
 
 /** A part as stored: trimmed, defaults applied ('same' model = none named). */
 export interface CheckedPart {
-  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number; after: number[]; worktree: boolean; chat?: string;
+  title: string; brief: string; returns?: string; context: SplitContext; exactRoute?: ExactRoute; model?: string; effort?: Effort; temperature?: number; after: number[]; worktree: boolean; chat?: string;
 }
 
 /** What agents.split_tell changes on a part; a key that is present changes it (model undefined = 'same' again). */
@@ -89,7 +90,7 @@ function afterOf(given: unknown, idx: number, part: string): number[] {
   return out.sort((a, b) => a - b);
 }
 
-function partOf(core: SplitCore, cwd: string | undefined, given: SplitPartInput, idx: number): CheckedPart {
+function partOf(core: SplitCore, cwd: string | undefined, given: SplitPartInput, idx: number, inherited?: ExactRoute): CheckedPart {
   const part = `Part #${idx}`;
   if (!given || typeof given !== 'object' || Array.isArray(given)) return no(`${part} must be an object with a title and a brief.`);
   const title = textOf(given.title, `${part}'s title`, SPLIT_LIMITS.titleChars, true)!;
@@ -100,11 +101,16 @@ function partOf(core: SplitCore, cwd: string | undefined, given: SplitPartInput,
   if (given.worktree !== undefined && given.worktree !== null && typeof given.worktree !== 'boolean') no(`${part}: worktree must be true or false.`);
   const worktree = given.worktree === true;
   if (worktree && !cwd) no(`${part} asks for its own worktree, but this turn has no working folder (a git repository in the workspace).`, 'conflict');
+  const constraint = mergeExact(inherited, given.exactRoute);
+  const exactRoute = constraint && validateExact(constraint, core.services()?.catalog.list() ?? []);
+  // Check raw choices: modelOf would turn 'same' into an absent choice and resolve aliases.
+  assertExactChoice(exactRoute, given.model, given.effort);
   const model = modelOf(core, given.model, part);
   const effort = effortOf(given.effort, part);
   const temperature = temperatureOf(given.temperature, part);
   const chat = textOf(given.chat, `${part}'s chat`, 80, false);
   return {
+    ...(exactRoute ? { exactRoute } : {}),
     title, brief, ...(returns ? { returns } : {}), context, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
     ...(temperature !== undefined ? { temperature } : {}), after: afterOf(given.after, idx, part), worktree, ...(chat ? { chat } : {}),
   };
@@ -126,16 +132,19 @@ export function checkCreate(core: SplitCore, ctx: SplitCreateContext, input: { g
   if (ctx.split) {
     const group = core.repo.getGroup(ctx.split.groupId);
     if (!group || group.agentId !== ctx.agentId || group.status !== 'running') no('My group is no longer at work, so I add no parts to it.', 'conflict');
-    const offset = core.repo.listSplits({ groupId: group!.id }).length;
+    const siblings = core.repo.listSplits({ groupId: group!.id });
+    const caller = siblings.find(s => s.id === ctx.split!.splitId);
+    const inherited = mergeExact(caller?.exactRoute, ctx.split.exactRoute, ctx.exactRoute);
+    const offset = siblings.length;
     const room = Math.max(0, SPLIT_LIMITS.partsPerCall - offset);
     if (count < 1 || count > room) no(`My group has ${offset} parts and holds ${SPLIT_LIMITS.partsPerCall}: I add 1–${room} (got ${Array.isArray(given) ? count : 'none'}).`, room ? 'bad_request' : 'conflict');
-    const parts = (given as SplitPartInput[]).map((part, index) => partOf(core, group!.cwd, part, offset + index + 1));
+    const parts = (given as SplitPartInput[]).map((part, index) => partOf(core, group!.cwd, part, offset + index + 1, inherited));
     return { goal: group!.goal, parts, group: group!, offset };
   }
   if (count < 1 || count > SPLIT_LIMITS.partsPerCall) {
     no(`Give 1–${SPLIT_LIMITS.partsPerCall} parts (got ${Array.isArray(given) ? count : 'none'}).`);
   }
-  const parts = (given as SplitPartInput[]).map((part, index) => partOf(core, ctx.cwd, part, index + 1));
+  const parts = (given as SplitPartInput[]).map((part, index) => partOf(core, ctx.cwd, part, index + 1, ctx.exactRoute));
   const busy = core.repo.listGroups({ agentId: ctx.agentId, statuses: BUSY_GROUPS }).length;
   if (busy >= SPLIT_LIMITS.activeGroupsPerAgent) {
     no(`${busy} groups of my parts are still at work (at most ${SPLIT_LIMITS.activeGroupsPerAgent}). I wait for their results, or stop one with agents.split_tell {to: "all", stop: true}.`, 'conflict');
@@ -144,7 +153,8 @@ export function checkCreate(core: SplitCore, ctx: SplitCreateContext, input: { g
 }
 
 /** B-083: what agents.split_tell changes on part `idx` – checked like a new part's model, effort and temperature. */
-export function checkTune(core: SplitCore, idx: number, given: { model?: unknown; effort?: unknown; temperature?: unknown }): CheckedTune {
+export function checkTune(core: SplitCore, idx: number, given: { model?: string; effort?: string; temperature?: number }, exactRoute?: ExactRoute): CheckedTune {
+  assertExactChoice(exactRoute, given.model, given.effort);
   const part = `Part #${idx}`;
   const out: CheckedTune = {};
   if (given.model !== undefined) out.model = modelOf(core, given.model, part);

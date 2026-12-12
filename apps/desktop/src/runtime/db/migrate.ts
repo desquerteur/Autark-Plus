@@ -84,12 +84,13 @@ import { sql as runCacheWrites } from './migrations/107-run-cache-writes.ts';
 import { sql as sessionCostTotal } from './migrations/108-session-cost-total.ts';
 import { sql as sessionFold } from './migrations/109-session-fold.ts';
 import { sql as managedPaths } from './migrations/110-managed-paths.ts';
+import { sql as splitExactRoute } from './migrations/111-split-exact-route.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (109 now), never a number in a gap. The gaps in the
+ * number above the highest one used so far, never a number in a gap. The gaps in the
  * numbering (e.g. 51–54, 56, 57, 62–64, 66, 70) were reserved by parallel packages and never used; they
  * stay unused. 83 was reserved by a parallel package (B-057 took 84 meanwhile): a later 83 would be skipped
  * on every profile already at 84, so that step takes a number above 84 instead.
@@ -184,6 +185,7 @@ const MIGRATIONS: Migration[] = [
   { version: 108, name: 'session-cost-total', sql: sessionCostTotal }, // KI-Runde 17.11.2026: engine_sessions.cost_total (the engine's running total)
   { version: 109, name: 'session-fold', sql: sessionFold }, // KI-Runde 17.11.2026 (package S1): engine_sessions.folded_at / compacted_at, the ledger's sizes at two characters per token
   { version: 110, name: 'managed-paths', sql: managedPaths }, // 0.3.19 masked engine shell: managed_paths (where Autark left a native session, this PC only), catalog_epoch
+  { version: 111, name: 'split-exact-route', sql: splitExactRoute },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

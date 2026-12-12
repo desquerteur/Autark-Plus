@@ -234,7 +234,7 @@ export class TaskWatcher implements OwnershipService {
     if (this.routing.has(task.id)) return;
     this.routing.add(task.id);
     this.t.repo.setNext(task.id, this.s.clock.now() + HOUR_MS);
-    void pickOwner(this.t, task, SYSTEM_ID)
+    void pickOwner(this.t, task, SYSTEM_ID, undefined, task.ledger.exactRoute)
       .then((to) => { const fresh = this.t.repo.get(task.id); if (fresh?.assigneeKind === 'team' && !isFinished(fresh.status)) giveTask(this.t, task.id, to, SYSTEM_ID); })
       .catch((error: unknown) => this.s.log?.warn('giving an ownerless task an owner failed', { taskId: task.id, error: String(error) }))
       .finally(() => this.routing.delete(task.id));

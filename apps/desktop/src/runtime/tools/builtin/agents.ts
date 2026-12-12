@@ -21,7 +21,8 @@ import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import { failure, json } from '../types.ts';
 import { resolveDevice } from '../registry.ts';
 import type { Agent } from '../../../shared/model/org.ts';
-import type { Effort } from '../../../shared/model/providers.ts';
+import { assertExactChoice, exactRouteSchema, mergeExact, validateExact } from '../../routing/exact.ts';
+import type { Effort, ExactRoute } from '../../../shared/model/providers.ts';
 import { paletteIndex } from '../../org/avatar.ts';
 
 /** B-078: what agents.update says when I send another agent's instructions. */
@@ -57,6 +58,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
 });
 
 type UpdateArgs = {
+  exactRoute?: ExactRoute;
   agentId?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: string;
   managerId?: string; spaceId?: string; avatar?: AvatarArgs; voice?: string; home?: string; reason?: string;
 };
@@ -83,7 +85,7 @@ const updateAgent = defineTool<UpdateArgs>({
       agentId: { type: 'string' }, name: { type: 'string', minLength: 1, maxLength: 60 }, role: { type: 'string', maxLength: 120 },
       instructions: { type: 'string', maxLength: MAX_SYSTEM_MD, description: 'My own SYSTEM.md, whole: "# How I work", my role and what I have here (the app keeps the standard comment at its end).' },
       mode: { type: 'string', description: 'Default mode.' }, skills: { type: 'array', items: { type: 'string' }, maxItems: 50, description: "Skills beyond its mode's." },
-      team: { type: 'string' },
+      team: { type: 'string' }, exactRoute: exactRouteSchema,
       effort: { type: 'string', enum: ['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'], description: "For all its turns; auto: each turn's work sets it. One hard step or task I raise with model.set." },
       model: { type: 'string', description: "The model it settles on – the smallest that does the hardest step of its work as well as the strongest would; it runs there from its next context (another model rereads the whole context) and stays on it until it, its lead or the person names another. '' = automatic: its kind settles it, leading on the frontier tier, executing on the strong one." },
       device: { type: 'string', minLength: 1, maxLength: 120, description: "The PC it works on: on one of the person's own PCs its turns run there too; elsewhere its computer, browser and phone tools use it. An idle PC takes load off a busy one." },
@@ -103,6 +105,7 @@ const updateAgent = defineTool<UpdateArgs>({
     const name = ctx.services.org.get(id)?.name ?? id;
     const home = args.home === undefined ? undefined : homeAction(ctx, args.home);
     const parts = [
+      args.exactRoute ? 'require ' + args.exactRoute.model + '/' + args.exactRoute.effort : '',
       args.mode === undefined ? '' : `mode ${args.mode}`,
       args.device === undefined ? '' : `works on ${worksOnLabel(ctx, args.device)}`,
       args.managerId === undefined ? '' : `reports to ${ctx.services.org.get(args.managerId)?.name ?? args.managerId}`,
@@ -120,6 +123,19 @@ const updateAgent = defineTool<UpdateArgs>({
     if (!target) return failure('Agent not found.');
     const outside = reachRefusal(ctx.services, ctx.agent.id, targetId); // AF-026
     if (outside) return failure(`Nothing was changed. ${outside}`);
+    let exact: ExactRoute | undefined;
+    if (args.exactRoute !== undefined || args.model !== undefined || args.effort !== undefined) {
+      try {
+        const requested = args.exactRoute === undefined ? undefined : validateExact(args.exactRoute, ctx.services.catalog.list());
+        const current = targetId === ctx.agent.id ? target : ctx.services.org.get(ctx.agent.id);
+        const caller = mergeExact(ctx.exactRoute, ctx.agent.modelPolicy?.exactRoute, current?.modelPolicy?.exactRoute);
+        // Task constraints apply to my choices, not as permanent policy on unrelated agents.
+        exact = mergeExact(target.modelPolicy?.exactRoute, requested ? caller : undefined, requested);
+        assertExactChoice(mergeExact(caller, exact), args.model, args.effort);
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : String(error));
+      }
+    }
     const patch: Partial<Agent> = {};
     if (args.device !== undefined) {
       const pc = resolveDevice(ctx.services, args.device);
@@ -144,24 +160,27 @@ const updateAgent = defineTool<UpdateArgs>({
     if (args.team !== undefined) patch.team = args.team;
     if (args.voice !== undefined) patch.voice = args.voice.trim() || undefined; // OrgService validates the name
     let pin: { pin?: string; note?: string } | undefined;
-    if (args.effort !== undefined || args.model !== undefined) {
-      const checked = args.model === undefined ? undefined : await pinFor(ctx, args.model);
+    if (args.exactRoute !== undefined || args.effort !== undefined || args.model !== undefined) {
+      // An explicit opt-in replaces stale soft defaults too; conflicting arguments were refused above.
+      const model = args.exactRoute?.model ?? args.model;
+      const checked = model === undefined ? undefined : await pinFor(ctx, model);
       if (checked && 'error' in checked) return failure(checked.error);
       pin = checked;
       const { effort: fixed, pinBy: setBy, ...rest } = target.modelPolicy ?? {};
       // B-080 (live 06.11.: Konrad's "max for all" ran every turn at max and could not be cleared): 'auto' drops the fixed effort.
-      const effort = args.effort === undefined ? fixed : args.effort === 'auto' ? undefined : args.effort;
+      const effort = args.exactRoute?.effort ?? (args.effort === undefined ? fixed : args.effort === 'auto' ? undefined : args.effort);
       // B-083: who set my start model – a new pin is the caller's; an unchanged one (or no pin argument) keeps its origin.
       const pinBy = !pin ? setBy : !pin.pin ? undefined : pin.pin === rest.pin ? setBy
         : { name: ctx.agent.name, at: ctx.services.clock.now(), ...(targetId === ctx.agent.id ? { self: true } : {}) };
-      patch.modelPolicy = { ...rest, ...(effort ? { effort } : {}), ...(pin ? { pin: pin.pin } : {}), ...(pinBy ? { pinBy } : {}) };
+      patch.modelPolicy = { ...rest, ...(exact ? { exactRoute: exact } : {}), ...(effort ? { effort } : {}), ...(pin ? { pin: pin.pin } : {}), ...(pinBy ? { pinBy } : {}) };
     }
     if (notMine && !Object.keys(patch).length && args.home === undefined) return failure(`Nothing written. ${notMine}`);
     const updated = args.home !== undefined && !Object.keys(patch).length ? target : ctx.services.org.update(targetId, patch, { by: ctx.agent.id, runId: ctx.runId, reason: args.reason }); // B-044: home alone = agent.json only
     if (args.avatar?.fileId !== undefined && target.avatar.value !== updated.avatar.value) portraitLine(ctx, updated);
     return json({
       ok: true, agentId: updated.id, ...(args.device !== undefined ? { worksOn: deviceName(ctx, updated.deviceId) } : {}),
-      ...(pin?.pin ? { model: pin.pin } : {}), ...(pin?.note ? { note: pin.note } : {}), ...(notMine ? { instructions: `Left as it is. ${notMine}` } : {}),
+      ...(updated.modelPolicy?.exactRoute ? { exactRoute: updated.modelPolicy.exactRoute } : {}),
+      ...(pin?.pin ? { model: pin.pin } : {}), ...(pin?.note && !exact ? { note: pin.note } : {}), ...(notMine ? { instructions: `Left as it is. ${notMine}` } : {}),
       ...(args.home === undefined ? {} : applyHome(ctx, targetId, args.home)), ...(advice ? { advice } : {}),
     });
   },

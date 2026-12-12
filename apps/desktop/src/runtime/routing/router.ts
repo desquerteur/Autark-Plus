@@ -65,6 +65,9 @@ import { chosenAccount } from './account-choice.ts'; // AF-021
 import { closestModel, settleAccount } from './account-fallback.ts'; // AF-023
 import { fallbackOrder, fallbackUseOf } from '../../shared/model/account-fallback.ts'; // AF-023
 
+import { mergeExact } from './exact.ts';
+import { guardExact, pickExact, exactUnavailable } from './exact-dispatch.ts';
+
 export { NO_MODEL_MESSAGE };
 const ALTERNATIVES = 3;
 
@@ -85,6 +88,8 @@ export class RouterImpl implements Router {
   }
 
   async route(request: RouteRequest): Promise<RouteDecision> {
+    const exact = mergeExact(request.agent.modelPolicy?.exactRoute, request.exactRoute);
+    if (exact) request = { ...request, exactRoute: exact };
     const seen: PickNote = {};
     const decision = await this.pick(request, seen);
     // AF-021/AF-023: the chosen account (chat choice → agent default), else the account the route was meant for, runs
@@ -92,10 +97,11 @@ export class RouterImpl implements Router {
     const s = this.deps.services();
     const routing = s.settings.get().routing;
     const settled = settleAccount({
-      decision, choice: chosenAccount(s, request.agent, request.conversationId), wanted: seen.blocked, models: s.catalog.list(),
+      decision, choice: exact?.accountId ? undefined : chosenAccount(s, request.agent, request.conversationId), wanted: seen.blocked, models: s.catalog.list(),
       accounts: s.accounts.list(), now: s.clock.now(), exclude: new Set(request.exclude ?? []), fallback: routing.accountFallback,
       order: fallbackOrder(routing.fallbacks, fallbackUseOf(request.agent.id === SYSTEM_ID)), runnable: seen.runnable ?? (() => true),
     });
+    guardExact(s, exact, settled);
     noteHelperRoute(s, request, settled); // upstream 24.11.2026 (Konrad #390): a SYSTEM call leaving the helper default shows in the log
     return settled;
   }
@@ -104,6 +110,7 @@ export class RouterImpl implements Router {
     const s = this.deps.services();
     let models = s.catalog.list();
     if (!models.some((model) => model.available)) {
+      if (request.exactRoute) exactUnavailable(request.exactRoute);
       // Fresh install / first start: the catalog may not have been built yet (coalesced, throttled).
       await s.catalog.refresh().catch(() => undefined);
       models = s.catalog.list();
@@ -121,6 +128,7 @@ export class RouterImpl implements Router {
     const minTier = tierRank(request.needs?.tier) > tierRank(request.mode.minTier) ? request.needs?.tier : request.mode.minTier;
 
     const candidates = buildPool({ s, models, category, policy, needs: request.needs, minTier, exclude: new Set(request.exclude ?? []) });
+    if (request.exactRoute) return pickExact(request.exactRoute, models, candidates, category, now);
     const { accountsFor, unusable, inBand } = candidates;
     seen.runnable = (model) => !unusable(model); // AF-023: a fallback step must serve this turn too (needs, availability)
     let pool = candidates.entries;

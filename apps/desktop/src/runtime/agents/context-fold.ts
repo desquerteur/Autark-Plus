@@ -38,6 +38,8 @@ import type { Effort, EngineId, RouteDecision } from '../../shared/model/provide
 import { ROUTE_BY_REQUEST, type Run, type WakeReason } from '../../shared/model/runs.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
+import { mergeExact } from '../routing/exact.ts';
+import { guardExact } from '../routing/exact-dispatch.ts';
 import { clampEffort, effortRank } from '../models/efforts.ts';
 import { effortKeepsCache } from '../subconscious/route-turn.ts';
 import { inLiveCall } from '../calls/wiring.ts';
@@ -215,17 +217,25 @@ export function planFold(services: RuntimeServices, request: TurnRequest, resolv
   try { engine = services.engines.get(session.engine); } catch { engine = undefined; }
   if (!engine?.caps.sessions || !engine.caps.rebuild) return undefined;
   const last = lastTurn(services, agent.id, session.engine, session.model);
+  // A fold has no task wake of its own. Preserve the last matching task's restriction too.
+  let exactRoute: TurnPlan['exactRoute'];
+  try {
+    exactRoute = mergeExact(agent.modelPolicy?.exactRoute, last?.taskId ? services.tasks.get(last.taskId)?.exactRoute : undefined);
+  } catch { return undefined; } // conflicting restrictions: leave this optional fold for a future turn
   // The raised effort is free only where the model keeps its cache across one (subconscious/route-turn.ts effortKeepsCache):
   // where it does not, the fold would write the whole context instead of reading it, so it stays on the last turn's effort.
   const wanted = effortKeepsCache(session.engine, session.model) === false ? (last?.effort ?? FOLD_EFFORT)
     : last?.effort && effortRank(last.effort) > effortRank(FOLD_EFFORT) ? last.effort : FOLD_EFFORT;
   const route: RouteDecision = {
-    modelId: session.model, engine: session.engine, accountId: session.accountId, effort: clampEffort(wanted, services.catalog.get(session.model)?.efforts ?? []),
+    modelId: session.model, engine: session.engine, accountId: session.accountId, effort: exactRoute?.effort ?? clampEffort(wanted, services.catalog.get(session.model)?.efforts ?? []),
     category: last?.route?.category ?? 'chat', reason: FOLD_ROUTE, by: ROUTE_BY_REQUEST as string as RouteDecision['by'], alternatives: [],
     // A stand-in stays one through the fold: the next boundary still goes back to the model it stood in for (next-route.ts).
     ...(last?.route?.standIn ? { standIn: true as const } : {}),
   };
-  return { agent, mode: resolveMode(services, [session.mode, agent.mode]), thread: MAIN_THREAD, memberCursor: 0, needsVision: false, fold: { why: request.fold, route } };
+  if (exactRoute) {
+    try { guardExact(services, exactRoute, route); } catch { return undefined; } // before a managed resume probe
+  }
+  return { agent, ...(exactRoute ? { exactRoute } : {}), mode: resolveMode(services, [session.mode, agent.mode]), thread: MAIN_THREAD, memberCursor: 0, needsVision: false, fold: { why: request.fold, route } };
 }
 
 /**

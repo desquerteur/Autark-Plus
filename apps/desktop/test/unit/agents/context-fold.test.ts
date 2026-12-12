@@ -282,6 +282,17 @@ test('the fold\'s effort: at least high where the model keeps its cache across o
     };
     assert.equal(effortKeepsCache('claude', 'claude:claude-opus-5-5'), true);
     assert.equal(plan('claude:claude-opus-5-5')?.fold?.route.effort, 'high', 'the raised effort is free there: a bit more thinking for the hand-over');
+    const exactRoute = { model: 'claude:claude-opus-5-5', effort: 'medium' as const };
+    const lookup = h.s.catalog.get.bind(h.s.catalog);
+    h.s.catalog.get = id => id === exactRoute.model ? {
+      ...lookup('claude:opus')!, id, model: 'claude-opus-5-5', available: true, accounts: ['acc_claude'], efforts: ['medium', 'high'],
+    } : lookup(id);
+    const get = h.s.org.get.bind(h.s.org);
+    h.s.org.get = id => id === h.agent.id ? { ...h.agent, modelPolicy: { exactRoute } } : get(id);
+    assert.equal(plan(exactRoute.model)?.fold?.route.effort, 'medium', 'never raise an exact effort for a fold');
+    assert.equal(plan('claude:opus'), undefined, 'do not probe or resume a conflicting session');
+    h.s.org.get = get;
+    h.s.catalog.get = lookup;
     assert.equal(plan('claude:opus')?.fold?.route.effort, 'medium', 'here another effort writes the whole context again – that would cost about 40 times the read');
   } finally { h.cleanup(); }
 });

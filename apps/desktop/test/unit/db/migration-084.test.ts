@@ -37,6 +37,7 @@ test('migration 84 adds split_groups, splits and runs.split_id; old runs keep th
     'status', 'attempts', 'error', 'created_at', 'started_at', 'ended_at',
     'temperature', // B-083: migration 96 (a part's temperature – migrate.ts)
     'chat', 'gathered_at', // 13.11.2026: migration 101 (the chat a part works for; when its result reached its origin)
+    'exact_route', // migration 111: immutable route independent of model and effort preferences
   ]);
   const split = Object.fromEntries(columns(db, 'splits').map((c) => [c.name, c]));
   assert.equal(split.after.dflt_value, `'[]'`);
@@ -78,4 +79,19 @@ test('migration 84 is applied once, and only as 84', () => {
   migrate(steps, { until: 84 });
   assert.equal(schema(steps), 84);
   assert.ok(columns(steps, 'runs').some((c) => c.name === 'split_id'));
+});
+
+test('migration 111 leaves legacy preferences unconstrained and rejects invalid route JSON', () => {
+  const db = fixture();
+  migrate(db, { until: 110 });
+  db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, created_at) VALUES ('g', 'ag_ava', 'rn_old', 'cv_1', 'Goal', ?)`, [T]);
+  db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, model, effort, created_at) VALUES ('s', 'g', 'ag_ava', 1, 'One', 'Brief', 'cheap', 'low', ?)`, [T]);
+  migrate(db, { until: 111 });
+  assert.equal(schema(db), 111);
+  const row = db.get("SELECT model, effort, exact_route FROM splits WHERE id = 's'");
+  assert.deepEqual({ ...row }, { model: 'cheap', effort: 'low', exact_route: null });
+  for (const bad of ['null', '[]', '{']) {
+    assert.throws(() => db.run('UPDATE splits SET exact_route = ?', [bad]));
+  }
+  db.close();
 });

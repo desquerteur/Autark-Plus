@@ -41,8 +41,9 @@ function appServer(options: { onTurn?: (child: FakeChild, msg: any, state: any) 
           break;
         case 'turn/steer': child.send({ id: msg.id, result: { turnId: 'turn_1' } }); break;
         case 'model/list': child.send({ id: msg.id, result: { data: [
-          { model: 'gpt-x', displayName: 'GPT X', hidden: false, inputModalities: ['text', 'image'], defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'low', description: '' }, { reasoningEffort: 'medium', description: '' }, { reasoningEffort: 'xhigh', description: '' }] },
+          { model: 'gpt-x', displayName: 'GPT X', hidden: false, inputModalities: ['text', 'image'], defaultReasoningEffort: 'medium', supportedReasoningEfforts: state.efforts ?? [{ reasoningEffort: 'low', description: '' }, { reasoningEffort: 'medium', description: '' }, { reasoningEffort: 'xhigh', description: '' }] },
           { model: 'hidden-1', displayName: 'H', hidden: true, supportedReasoningEfforts: [] },
+          ...(state.extraRows ?? []),
         ], nextCursor: null } }); break;
         case 'account/read': child.send({ id: msg.id, result: { account: { type: 'chatgpt', email: 'a@b.c', planType: 'plus' }, requiresOpenaiAuth: true } }); break;
         case 'account/rateLimits/read': child.send({ id: msg.id, result: { rateLimits: { primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 2000 }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 3000 } } } }); break;
@@ -178,6 +179,45 @@ test('codex: abort sends turn/interrupt; steer sends turn/steer', async () => {
 
 const complete = (child: FakeChild, msg: any) => child.send({ method: 'turn/completed', params: { threadId: msg.params.threadId, turn: { id: 'turn_1', status: 'completed' } } });
 const turnStarts = (fake: { state: any }) => fake.state.requests.filter((r: any) => r.method === 'turn/start');
+
+test('exact Codex effort uses this account, never the last account listed or a nearest effort on retry', async () => {
+  const fake = appServer({ onTurn: complete });
+  const e = engine(fake.spawn);
+  const a = account();
+  const b = account({ id: 'acc_other' });
+  const run = () => e.run(turnInput({ account: a, model: 'gpt-x', effort: 'high',
+    exactRoute: { model: 'codex:gpt-x', effort: 'high' } }).input);
+  try {
+    fake.state.efforts = [{ reasoningEffort: 'high' }];
+    await e.listModels(a);
+    fake.state.efforts = [{ reasoningEffort: 'medium' }];
+    await e.listModels(b);
+    fake.state.efforts = [{ reasoningEffort: 'high' }];
+    assert.equal((await run()).stop, 'done');
+    assert.equal(turnStarts(fake)[0].params.effort, 'high');
+    fake.state.efforts = [{ reasoningEffort: 'medium' }];
+    await e.listModels(a);
+    fake.state.efforts = [{ reasoningEffort: 'high' }];
+    await e.listModels(b);
+    fake.state.efforts = [{ reasoningEffort: 'medium' }];
+    assert.equal((await run()).stop, 'error');
+    assert.equal(turnStarts(fake).length, 1, 'no second provider request');
+  } finally { await e.dispose(); }
+});
+
+test('exact Codex never borrows high from a hidden or duplicate row', async () => {
+  const fake = appServer({ onTurn: complete });
+  const e = engine(fake.spawn);
+  try {
+    fake.state.efforts = [{ reasoningEffort: 'medium' }];
+    for (const hidden of [true, false]) {
+      fake.state.extraRows = [{ model: 'gpt-x', hidden, supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }];
+      const result = await e.run(turnInput({ model: 'gpt-x', effort: 'high', exactRoute: { model: 'codex:gpt-x', effort: 'high' } }).input);
+      assert.equal(result.stop, 'error');
+      assert.equal(turnStarts(fake).length, 0);
+    }
+  } finally { await e.dispose(); }
+});
 
 test('codex: every turn – new, reused or resumed thread – gets the current live context in front of its input, never in the instructions', async () => {
   // 0.3.19: the restart below resumes on the thread's persistent mark – a verified Codex, its rollout as the last turn left it.

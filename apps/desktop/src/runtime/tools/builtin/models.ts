@@ -56,6 +56,7 @@ import type { Effort, RouteDecision } from '../../../shared/model/providers.ts';
 import { CATEGORIES } from '../../models/priors.ts';
 import { categoryLabel } from '../../routing/categories.ts';
 import { modelList } from '../../routing/model-list.ts';
+import { assertExactChoice, mergeExact } from '../../routing/exact.ts';
 import { chatChoice, effectivePolicy } from '../../routing/policies.ts';
 import { withinTiers } from '../../routing/score.ts';
 import { MODEL_NEEDS, NO_FIT_TEXT, needMet, type ModelNeed } from '../../routing/need.ts';
@@ -181,6 +182,19 @@ const setModel = defineTool<SetArgs>({
   describe: (args) => internal(`${args.task ? `Task ${args.task}` : args.for === 'task' ? 'This task' : 'Next step'} on ${args.need ? NEED_WORDS[args.need] ?? args.need : args.model ?? 'same model'} ${args.effort ?? ''}${args.temperature !== undefined ? ` temperature ${args.temperature}` : ''}${args.now ? ' now' : ''}`.replace(/\s+/g, ' ').trim()),
   async run(args, ctx) {
     if (args.model && args.need) return failure('Give a need or a model, not both.');
+    // An identical request is already in force. Do not preview (which could choose a replacement),
+    // queue a request beyond this task, mutate a pin or cut a restricted turn, even with now or a split.
+    try {
+      const exact = mergeExact(ctx.exactRoute, ctx.agent.modelPolicy?.exactRoute, ctx.services.org?.get?.(ctx.agent.id)?.modelPolicy?.exactRoute);
+      if (exact) {
+        if (args.need || args.temperature !== undefined) return failure('An exact route is required. Model selection and temperature changes are disabled.');
+        assertExactChoice(exact, args.model, args.effort);
+        if (!args.model && !args.effort) return failure('Give the required model or effort.');
+        return json({ ok: true, model: exact.model, effort: exact.effort, note: 'Already required for this work; nothing changed.' });
+      }
+    } catch (error) {
+      return failure(error instanceof Error ? error.message : String(error));
+    }
     const word = args.model ? modelWord(args.model) : undefined; // D5: cheap / strong – cheaper or stronger than the model I run on
     if (word) args = { ...args, model: undefined, need: word };
     const auto = args.model?.trim().toLowerCase() === 'auto'; // I leave my model to my kind of work again

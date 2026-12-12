@@ -70,6 +70,7 @@ export interface ModelCatalog {
 }
 
 export interface RouteRequest {
+  exactRoute?: import('../../shared/model/providers.ts').ExactRoute;
   agent: Agent;
   conversationId?: string;
   taskId?: string;

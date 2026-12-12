@@ -10,6 +10,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { policyOf } from '../../../src/runtime/rpc/handlers/providers.ts';
+import { updateAgent } from '../../../src/runtime/rpc/handlers/org.ts';
+import type { HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { modelTools } from '../../../src/runtime/tools/builtin/models.ts';
+import { cleanPolicy, effectivePolicy, setPolicy } from '../../../src/runtime/routing/policies.ts';
+import type { ExactRoute } from '../../../src/shared/model/providers.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
@@ -41,8 +47,8 @@ function rig() {
   for (const tool of [...agentTools, ...agentOrgTools]) registry.register(tool);
   let call = 0;
   /** Calls a tool as `agent`; returns the parsed JSON (or the error text) and whether it failed. */
-  const run = async (agent: Agent, name: string, args: unknown) => {
-    const ctx = { agent, runId: 'run_o3', mode: 'manager', services, signal: new AbortController().signal, status: () => {} };
+  const run = async (agent: Agent, name: string, args: unknown, exactRoute?: ExactRoute) => {
+    const ctx = { agent, exactRoute, runId: 'run_o3', mode: 'manager', services, signal: new AbortController().signal, status: () => {} };
     const described = registry.get(name)?.describe?.(args as never, ctx as never);
     if (described) summaries.push(described.summary);
     const out = await registry.call(name, args, ctx, `call_${++call}`);
@@ -178,4 +184,85 @@ test('the secretary reports to the person, keeps her template and is hired once 
   assert.equal(again.data.agentId, secretary.id, 'the existing secretary is returned');
   assert.equal(again.data.existing, true);
   assert.equal(org.list().filter((agent) => agent.template === 'secretary').length, 1);
+});
+
+const exact = { model: 'codex:gpt-6.3-astra', effort: 'high', accountId: 'acc_1' } as const;
+
+function exactRig() {
+  const h = rig();
+  const model = { id: exact.model, provider: 'codex', model: 'gpt-6.3-astra', name: 'Astra', engine: 'codex', caps: {}, tier: 'frontier', strengths: { coding: 0.8 }, efforts: ['medium', 'high'], available: true, accounts: ['acc_1'] };
+  Object.assign(h.services, { clock: clock(), accounts: { get: () => undefined }, catalog: { list: () => [model], get: () => model } });
+  return h;
+}
+
+test('agents.update opts in by canonical id, never loosens the route or clears it with a stale policy write', async () => {
+  const { manager, org, run, services } = exactRig();
+  for (const bad of [{ ...exact, model: 'Astra' }, { ...exact, model: 'codex:unknown' }, { ...exact, effort: 'max' }]) {
+    assert.equal((await run(manager, 'agents.update', { exactRoute: bad })).failed, true);
+  }
+  org.update(manager.id, { modelPolicy: { pin: 'codex:old', effort: 'medium' } });
+  assert.equal((await run(manager, 'agents.update', { exactRoute: exact, effort: 'medium' })).failed, true);
+  const enabled = await run(manager, 'agents.update', { exactRoute: exact });
+  assert.equal(enabled.failed, false, enabled.text);
+  const policy = () => org.require(manager.id).modelPolicy;
+  assert.equal(policy().pin, exact.model);
+  assert.equal(policy().effort, exact.effort);
+  assert.deepEqual(org.create({ name: 'Grandchild', createdBy: manager.id }).modelPolicy.exactRoute, exact);
+  assert.deepEqual(policy().exactRoute, exact);
+  for (const args of [{ model: 'auto' }, { effort: 'auto' }, { effort: 'medium' }, { exactRoute: { ...exact, accountId: 'other' } }]) {
+    assert.equal((await run(manager, 'agents.update', args)).failed, true);
+  }
+  assert.equal((await run(manager, 'agents.update', { exactRoute: { model: exact.model, effort: 'high' } })).failed, false);
+  assert.deepEqual(policy().exactRoute, exact);
+  org.update(manager.id, { modelPolicy: {} }, { by: manager.id });
+  assert.deepEqual(policy().exactRoute, exact);
+  setPolicy(services, { agentId: manager.id }, { prefer: [exact.model] });
+  assert.deepEqual(policy().exactRoute, exact);
+  org.update(manager.id, { modelPolicy: {} }, { by: 'human' });
+  assert.equal(policy().exactRoute, undefined);
+});
+
+test('policy normalization rejects malformed restrictions instead of routing as ordinary work', () => {
+  assert.deepEqual(cleanPolicy({ exactRoute: exact }), { exactRoute: exact });
+  assert.throws(() => cleanPolicy({ exactRoute: null }));
+  const { services, manager } = exactRig();
+  assert.throws(() => effectivePolicy(services, { ...manager, modelPolicy: { exactRoute: { ...exact, model: 'auto' } } }), /exact/i);
+  assert.throws(() => setPolicy(services, {}, { exactRoute: exact }), /agent/i);
+});
+
+test('RPC policy round-trip retains exact routes; only an explicit owner replacement can opt out', () => {
+  const { services, manager, org } = exactRig();
+  const ctx = { services } as HandlerContext;
+  const replace = (modelPolicy: unknown) => updateAgent({ id: manager.id, patch: { modelPolicy } }, ctx, 'human');
+  assert.throws(() => replace({ exactRoute: { ...exact, model: 'codex:unknown' } }), /catalog/);
+  assert.throws(() => policyOf({ exactRoute: null }));
+  const enabled = replace({ exactRoute: exact });
+  const clean = policyOf({ ...enabled.modelPolicy });
+  assert.deepEqual(clean.exactRoute, exact);
+  setPolicy(services, { agentId: manager.id }, clean);
+  assert.deepEqual(org.require(manager.id).modelPolicy.exactRoute, exact);
+  assert.equal(replace({}).modelPolicy.exactRoute, undefined);
+});
+
+test('a restricted task hires only constrained children, including an otherwise unpinned team', async () => {
+  const { manager, org, run } = exactRig();
+  const out = await run(manager, 'agents.create', { agents: [
+    { name: 'First', role: 'Research' }, { name: 'Second', role: 'Review', effort: 'medium' },
+  ] }, exact);
+  assert.deepEqual(out.data.results.map((r: { ok: boolean }) => r.ok), [true, false]);
+  assert.deepEqual(org.require(out.data.results[0].agentId).modelPolicy.exactRoute, exact);
+  assert.ok(!org.list().some(a => a.name === 'Second'));
+  assert.equal((await run(manager, 'agents.update', { effort: 'medium' }, exact)).failed, true);
+});
+
+test('model.set refuses substitution before preview, pending requests, persistence or immediate switches', async () => {
+  const { manager, services } = exactRig();
+  const tool = modelTools.find(t => t.name === 'model.set')!;
+  const ctx = { agent: manager, exactRoute: exact, services, mode: 'manager', runId: 'run_exact', signal: new AbortController().signal, status() {} };
+  for (const args of [{ model: 'auto' }, { model: 'cheap' }, { need: 'stronger' }, { effort: 'medium' }, { model: 'codex:other' }, { temperature: 1 }]) {
+    assert.ok((await tool.run({ ...args, now: true }, ctx)).isError);
+  }
+  const same = await tool.run({ model: exact.model, effort: exact.effort, now: true }, ctx);
+  assert.ok(!same.isError);
+  assert.deepEqual(services.org.require(manager.id).modelPolicy, {});
 });

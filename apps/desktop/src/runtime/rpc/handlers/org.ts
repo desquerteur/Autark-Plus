@@ -20,6 +20,7 @@
 // runs.cancel of a run this PC does not have goes to the PC that runs it (devices/sync/live.ts cancelThere).
 // F13: hireInput, updateAgent and archiveAgent take who acts – the owner here, a CEO person in people/rpc-ceo.ts.
 
+import { validateExact } from '../../routing/exact.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import type { Agent, Space } from '../../../shared/model/org.ts';
@@ -139,6 +140,8 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
   if (baseText !== undefined && typeof patch.instructions === 'string' && staleBase(ctx.services.org.require(agentId).instructions, baseText, patch.instructions)) {
     throw new WorkforceError('conflict', 'The instructions changed while you were editing (in SYSTEM.md or another edit). Load the new text and save again.');
   }
+  const policy = patch.modelPolicy as Agent['modelPolicy'] | undefined;
+  if (policy?.exactRoute !== undefined) validateExact(policy.exactRoute, ctx.services.catalog.list());
   checkPlacement(ctx, patch);
   // Values are validated by the org service (names, avatars, policies, cycles).
   return ctx.services.org.update(agentId, patch as Partial<Agent>, { by });

@@ -58,6 +58,45 @@ async function asked(options: { codex?: string[]; claude?: string[]; providers?:
   return { ...h, route, limitClaude };
 }
 
+test('exact requests never use the parent or an automatic stand-in for an unavailable model', async () => {
+  const h = await asked();
+  const exactRoute = { model: OPUS, effort: 'high' as const };
+  const request = { previous: { ...ASKED_OPUS, from: SOL }, exactRoute };
+  h.limitClaude();
+  await assert.rejects(h.route(request), /exactly.*claude-opus-5-5.*high/i);
+  h.clock.advance(3 * DAY + MINUTE);
+  const result = await h.route({ ...request, previous: { modelId: SOL, effort: 'medium' }, boundary: false });
+  assert.deepEqual([result.modelId, result.effort, result.accountId], [OPUS, 'high', 'acc_claude']);
+  await assert.rejects(h.route({ ...request, exclude: ['acc_claude'] }), /exactly/i);
+  await assert.rejects(h.route({ ...request, exclude: [OPUS] }), /exactly/i);
+  await assert.rejects(h.route({ ...request, exactRoute: { ...exactRoute, effort: 'none' } }), /exactly/i);
+});
+
+test('exact selection rejects an exhausted applicable window even without a reset timestamp', async () => {
+  const h = await asked();
+  const exactRoute = { model: OPUS, effort: 'high' as const };
+  for (const name of ['5h', 'weekly-opus', 'weekly-sonnet']) {
+    h.accounts.upsert(account('acc_claude', 'claude', { extraUsage: true }), false);
+    h.accounts.updateLimits('acc_claude', { windows: [{ name, windowMinutes: 300, usedPercent: 100 }], readAt: T0 });
+    if (name === 'weekly-sonnet') assert.equal((await h.route({ exactRoute })).modelId, OPUS);
+    else await assert.rejects(h.route({ exactRoute }), /exactly/i);
+  }
+  Object.assign(h.catalog.get(OPUS)!, { engine: 'acp' });
+  await assert.rejects(h.route({ exactRoute }), /exactly/i);
+});
+
+test('exact routing permits same-model plan rotation, never implicit paid usage or account lock changes', async () => {
+  const h = await asked();
+  const exactRoute = { model: OPUS, effort: 'high' as const };
+  const request = { exactRoute, exclude: ['acc_claude'] };
+  h.accounts.upsert(account('other', 'claude'), false);
+  h.catalog.get(OPUS)!.accounts.push('other');
+  assert.equal((await h.route(request)).accountId, 'other');
+  await assert.rejects(h.route({ ...request, exactRoute: { ...exactRoute, accountId: 'acc_claude' } }), /exactly/i);
+  h.accounts.upsert(account('other', 'claude', { plan: 'api' }), false);
+  await assert.rejects(h.route(request), /exactly/i);
+});
+
 const unavailable = (message: string, retryAfterMs?: number) => (error: unknown) =>
   error instanceof WorkforceError && error.code === 'unavailable' && error.message === message && error.retryAfterMs === retryAfterMs;
 

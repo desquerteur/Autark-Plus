@@ -84,6 +84,24 @@ test('absolute native deadline: wait once, then interrupt and resume the same se
   assert.equal(h.pending.size, 0);
 });
 
+test('a resumed native segment must pass the dispatch guard again', async () => {
+  const h = setup();
+  let calls = 0;
+  let checks = 0;
+  h.options.review = async () => ({ action: 'abort', reason: 'No progress' });
+  h.options.beforeRun = () => { if (++checks > 1) throw new Error('Exact route unavailable'); };
+  const engine = { run: (input: EngineTurnInput) => {
+    if (++calls > 1) throw new Error('Second engine call was not blocked');
+    input.onEvent(start);
+    return new Promise<EngineTurnResult>(resolve => input.signal.addEventListener('abort', () =>
+      resolve({ text: '', stop: 'interrupted', session: { ref: 's', generation: 1 } }), { once: true }));
+  } } as unknown as Engine;
+  const stopped = assert.rejects(runWithNativeTimeouts(engine, h.input, h.ctx, h.options), /Exact route unavailable/);
+  h.tick(1000);
+  await stopped;
+  assert.equal(calls, 1);
+});
+
 test('the engine result keeps its cached tokens: Codex cached input and Claude cache reads and writes reach the turn usage', async () => {
   const h = setup();
   const usages = [

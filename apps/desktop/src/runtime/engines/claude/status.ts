@@ -17,14 +17,15 @@
 // what the probe returns (it holds the account's e-mail address).
 
 import type { Account } from '../../../shared/model/providers.ts';
-import type { AccountCheck } from '../types.ts';
+import { exactQuotaBlocked, windowApplies } from '../../../shared/model/plan-quota.ts';
+import type { AccountCheck, EngineTurnInput } from '../types.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable } from '../../accounts/executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, CLAUDE_FREE_PLAN, claudeFreePlan, claudeLogin, parseClaudeStatus, runCli } from '../../accounts/cli.ts';
 import { normalizeClaudeUsage } from '../../accounts/limits.ts';
 import { childEnv } from '../codex/server.ts';
 import { isRecord, tryJson } from '../shared.ts';
-import { parseInitialize, type ClaudeInit } from './models.ts';
+import { confirmsClaude, parseInitialize, type ClaudeInit } from './models.ts';
 
 /**
  * Load only the account's user settings (`<CLAUDE_CONFIG_DIR>/settings.json`; managed policy always
@@ -154,6 +155,17 @@ export class ClaudeStatus {
       this.inflight.set(account.id, running);
     }
     return running;
+  }
+
+  /** One fresh control response pair. Never use cached init or stored quota to override a refusal here. */
+  async confirmsExact(exe: Executable, input: EngineTurnInput): Promise<boolean> {
+    const raw = await this.read(exe, input.account);
+    if (!raw.initAnswered || !confirmsClaude(raw.init, input)) return false;
+    const now = this.now();
+    const { limits, plan } = normalizeClaudeUsage(raw.usage, now);
+    if (isRecord(raw.usage) && raw.usage.subscription_type !== undefined && !plan) return false;
+    return limits?.windows.some(w => windowApplies(w.name, input.model)) === true &&
+      !exactQuotaBlocked(limits, now, input.model);
   }
 
   /** Raw `initialize` and `get_usage` payloads of one probe process (successful responses only); `initAnswered` also counts an error response. */

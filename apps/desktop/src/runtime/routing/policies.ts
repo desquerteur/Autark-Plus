@@ -22,6 +22,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { Effort, ModelInfo, ModelPolicy } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
+import { mergeExact, validateExact } from './exact.ts';
 import { normalizeEffort } from '../models/efforts.ts';
 import { USE_AUTO, chosenFor, isProviderChoice, useValue } from '../../shared/model/models-uses.ts';
 
@@ -68,6 +69,7 @@ export function cleanPolicy(value: unknown): ModelPolicy {
   if (typeof value !== 'object' || Array.isArray(value)) bad('Enter a valid model policy.');
   const raw = value as Record<string, unknown>;
   const policy: ModelPolicy = {};
+  if (raw.exactRoute !== undefined) policy.exactRoute = mergeExact(raw.exactRoute as ModelPolicy['exactRoute']);
   const pin = modelId(raw.pin, 'the pinned model');
   if (pin) policy.pin = pin;
   if (raw.effort !== undefined && raw.effort !== null && raw.effort !== '' && raw.effort !== 'auto') {
@@ -179,6 +181,10 @@ export function getPolicy(services: RuntimeServices, scope: PolicyScope): ModelP
 export function setPolicy(services: RuntimeServices, scope: PolicyScope, policy: ModelPolicy): void {
   const clean = cleanPolicy(policy);
   const target = resolveScope(services, scope);
+  if (clean.exactRoute) {
+    if (target.kind !== 'agent') bad('Set an exact route on an agent, not a suggestion or a global default.');
+    clean.exactRoute = validateExact(clean.exactRoute, services.catalog.list());
+  }
   if (target.kind === 'global') {
     // One global cost mode (Settings.routing.costMode) and one default model (the Work use, Settings.routing.work).
     const { costMode, pin, pinBy: _by, ...rest } = clean;
@@ -188,8 +194,11 @@ export function setPolicy(services: RuntimeServices, scope: PolicyScope, policy:
     else kv.set(POLICY_NS, DEFAULT_POLICY_KEY, rest, services.clock.now());
     return;
   }
-  if (!services.org.get(target.agentId)) throw new WorkforceError('not_found', 'This agent does not exist.');
+  const agent = services.org.get(target.agentId);
+  if (!agent) throw new WorkforceError('not_found', 'This agent does not exist.');
   if (target.kind === 'agent') {
+    const exact = mergeExact(agent.modelPolicy?.exactRoute, clean.exactRoute);
+    if (exact) clean.exactRoute = exact;
     services.org.update(target.agentId, { modelPolicy: clean });
     return;
   }
@@ -223,6 +232,7 @@ export interface EffectivePolicy {
   pin?: { modelId: string; source: 'agent'; self?: true };
   /** Fixed effort of the agent policy (the agent's own request comes first – previous.ts startEffort). */
   agentEffort?: Effort;
+  exactRoute?: ModelPolicy['exactRoute'];
   defaultEffort?: Effort;
   floorTier?: ModelInfo['tier'];
   ceilingTier?: ModelInfo['tier'];
@@ -233,7 +243,9 @@ export interface EffectivePolicy {
 
 export function effectivePolicy(services: RuntimeServices, agent: Agent): EffectivePolicy {
   let agentPolicy: ModelPolicy = {};
-  try { agentPolicy = cleanPolicy(agent.modelPolicy); } catch { agentPolicy = {}; } // tolerate old rows
+  try { agentPolicy = cleanPolicy(agent.modelPolicy); } catch (error) {
+    if (agent.modelPolicy?.exactRoute !== undefined) throw error; // only tolerate old, unrestricted rows
+  }
   const global = defaultPolicy(services) ?? {};
   // Agent bounds override the defaults; a conflict created by mixing them drops the default.
   let floorTier = agentPolicy.floorTier ?? global.floorTier;
@@ -244,6 +256,7 @@ export function effectivePolicy(services: RuntimeServices, agent: Agent): Effect
   }
   return {
     ...(agentPolicy.pin ? { pin: { modelId: agentPolicy.pin, source: 'agent' as const, ...(agentPolicy.pinBy?.self ? { self: true as const } : {}) } } : {}),
+    ...(agentPolicy.exactRoute ? { exactRoute: agentPolicy.exactRoute } : {}),
     agentEffort: agentPolicy.effort, defaultEffort: global.effort, floorTier, ceilingTier,
     costMode: agentPolicy.costMode ?? global.costMode,
     prefer: [...new Set([...(agentPolicy.prefer ?? []), ...(global.prefer ?? [])])],

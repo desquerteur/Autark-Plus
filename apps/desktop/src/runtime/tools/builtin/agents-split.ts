@@ -26,6 +26,7 @@ import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SPLIT_LIMITS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../../contracts/splits.ts';
+import { exactRouteSchema } from '../../routing/exact.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { turnCwd } from '../../git/records.ts';
 import { STEPS_MAX, stepsText } from '../../splits/results.ts';
@@ -47,22 +48,23 @@ const PART_SCHEMA = {
   type: 'object',
   properties: {
     title: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.titleChars },
-    brief: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.briefChars, description: 'All the part knows, in plain sentences: for whom and why, what good looks like, what is known and decided, how it checks its result itself.' },
+    brief: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.briefChars, description: 'All it knows: for whom and why, what good looks like, what is known and decided, how it checks its result itself.' },
     returns: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.returnsChars, description: 'What I want back.' },
-    context: { type: 'string', enum: ['brief', 'fork'], description: 'brief (default): starts fresh from its brief, like a new session – a smaller model often fits; fork: starts as me up to now, for a piece that needs what I just learned.' },
-    model: { type: 'string', minLength: 1, maxLength: 200, description: 'The model the hardest step of this piece needs; unset, it runs on my model, a fresh part on the strong tier\'s best value when mine is above it.' },
+    context: { type: 'string', enum: ['brief', 'fork'], description: 'brief (default): fresh session. fork: with my context.' },
+    model: { type: 'string', minLength: 1, maxLength: 200, description: 'For the hardest step of this piece.' },
+    exactRoute: exactRouteSchema,
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
     after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'Parts it waits for.' },
     worktree: { type: 'boolean', description: 'true: its own git worktree for file changes (agents.split_merge).' },
-    chat: { type: 'string', minLength: 1, maxLength: 80, description: 'The chat its work is for.' },
+    chat: { type: 'string', minLength: 1, maxLength: 80, description: 'Chat ID.' },
   },
   required: ['title', 'brief'], additionalProperties: false,
 };
 
 const DESCRIPTION = 'Splits my work into parts of me that run in parallel and come back into me. '
-  + 'They start when my turn ends, so I end it; each comes back with its last words, a note from one wakes me for a whole turn, and agents.split_tell talks with them while they work. '
-  + 'With wait they start at once and this one call brings their last words back inside my turn – how I get a look-up or a check done on the model that piece needs while my own context stays small; a new line for me ends the wait early. From a part it answers at once. '
+  + 'They start when my turn ends, so I end it; a note from one wakes me for a whole turn. I use agents.split_tell to steer. '
+  + 'With wait they start now; this call returns their results, sooner on a new message. Parts cannot wait. '
   + '4 run at once, more wait.';
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
@@ -79,6 +81,7 @@ function cwdOf(ctx: ToolContext): string | undefined {
 export function createContext(ctx: ToolContext): SplitCreateContext {
   const cwd = cwdOf(ctx);
   return {
+    ...(ctx.exactRoute !== undefined ? { exactRoute: ctx.exactRoute } : {}),
     agentId: ctx.agent.id, runId: ctx.runId, thread: ownThread(ctx), modeKey: ctx.mode,
     ...(ctx.conversationId ? { conversationId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}),
     ...(ctx.origin ? { origin: ctx.origin } : {}), ...(cwd ? { cwd } : {}), ...(ctx.split ? { split: ctx.split } : {}),
@@ -93,7 +96,7 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
   inputSchema: {
     type: 'object',
     properties: {
-      goal: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.goalChars, description: 'The whole job.' },
+      goal: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.goalChars },
       parts: { type: 'array', items: PART_SCHEMA, minItems: 1, maxItems: SPLIT_LIMITS.partsPerCall },
       wait: { type: 'boolean', description: 'true: they start now and this call answers with what each of them brought back.' },
     },

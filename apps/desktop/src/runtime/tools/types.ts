@@ -64,6 +64,7 @@ export const MODEL_PROPERTY: JsonSchema = Object.freeze({
 export const EFFORT_PROPERTY: JsonSchema = Object.freeze({ type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] });
 
 export interface ToolContext {
+  exactRoute?: import('../../shared/model/providers.ts').ExactRoute;
   agent: Agent;
   runId: string;
   conversationId?: string;

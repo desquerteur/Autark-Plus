@@ -199,6 +199,9 @@ export class ClaudeEngine implements Engine {
     if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: { code: 'conflict', message: LEGACY_SESSION, details: { rebase: true } } };
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
+    if (input.exactRoute && !(await this.status.confirmsExact(exe, input))) {
+      return { text: '', stop: 'error', error: ERR.unavailable('Claude did not confirm the exact model, effort and available plan quota. No turn started.') };
+    }
     if (kept) return this.keptTurn(exe, input);
     let resume = input.session?.ref;
     const ranIn = resume ? this.folders.get(resume) : undefined;
@@ -246,7 +249,7 @@ export class ClaudeEngine implements Engine {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
       const args = [...exe.prefixArgs, '-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-        '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, agentTurn ? coreTools() : [], secure?.settings),
+        '--model', cliModel(input.model), ...(!input.exactRoute && this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, agentTurn ? coreTools() : [], secure?.settings),
         ...(agentTurn && this.rebuilds.thinkingDisplay() ? ['--thinking-display', 'summarized'] : [])]; // B-048: reasoning text to show
       if (input.mcp) {
         // File (0600, deleted after the turn) instead of argv: argv is visible to other processes.

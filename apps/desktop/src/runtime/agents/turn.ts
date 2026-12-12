@@ -49,6 +49,7 @@ import type { Effort, RouteDecision } from '../../shared/model/providers.ts';
 import type { Run } from '../../shared/model/runs.ts';
 import { toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
 import type { StatusLine } from '../../shared/model/chat.ts';
+import { mergeExact } from '../routing/exact.ts';
 import { buildTurn, planTurn, routeRequest, visionUnavailable, withoutImages } from './turn-prepare.ts';
 import { renewSession } from './session-choice.ts';
 import { canFailover, liveRoute, runAttempt, sendsTemperature } from './turn-attempt.ts';
@@ -162,6 +163,11 @@ export class TurnExecutor {
 
     let turn: RoutedTurn;
     try {
+      const exact = mergeExact(plan.exactRoute, plan.agent.modelPolicy?.exactRoute, plan.task?.exactRoute, plan.split?.exactRoute);
+      if (exact) {
+        plan = { ...plan, exactRoute: exact };
+        request.control.exactRoute = exact;
+      }
       let route: RouteDecision;
       try {
         route = plan.fold?.route ?? await services.router.route(routeRequest(plan)); // a fold resumes its session where it is (agents/context-fold.ts)

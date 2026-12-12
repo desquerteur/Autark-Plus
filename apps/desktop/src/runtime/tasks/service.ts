@@ -31,7 +31,9 @@ import { answerByReply } from './reply-answer.ts';
 import { giveTask, nameOf, pickOwner, receiverOf, type GiveInput } from './give.ts';
 import { nextLook } from './next.ts';
 import { applyUndo, recordChange, undoable } from './changes.ts';
-import type { Effort } from '../../shared/model/providers.ts';
+import { mergeExact } from '../routing/exact.ts';
+import { taskExact } from './exact.ts';
+import type { Effort, ExactRoute } from '../../shared/model/providers.ts';
 import { setTaskRoute } from '../agents/next-route.ts';
 import '../contracts/people.ts';
 import { checklistLedger, readChecklist, readPlan, settleItems, type PlanItem } from '../../shared/model/task-plan.ts';
@@ -105,9 +107,13 @@ export class TaskServiceImpl implements TaskService {
    * New work for `to` ("me", "team", an agent, the person or a colleague by id): "team" picks one owner now (`team`
    * narrows it to that team's agents); `route` is what the work needs from its first turn on.
    */
-  async createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { team?: string; route?: GiveInput['route'] } = {}): Promise<TaskView> {
+  async createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { team?: string } = {}): Promise<TaskView> {
     let receiver = receiverOf(to, input.createdBy);
-    if (receiver.kind === 'team') receiver = await pickOwner(this, { title: input.title, notes: input.notes ?? '', spaceId: input.spaceId }, input.createdBy, options.team);
+    if (receiver.kind === 'team') {
+      const parent = input.parentId ? this.require(input.parentId) : undefined;
+      const exact = taskExact(this.s.catalog, parent?.ledger.exactRoute, input.exactRoute, options.route);
+      receiver = await pickOwner(this, { title: input.title, notes: input.notes ?? '', spaceId: input.spaceId }, input.createdBy, options.team, exact);
+    }
     const owner = receiver.kind === 'agent' ? { assigneeKind: 'agent' as const, assigneeId: receiver.id } : { assigneeKind: 'human' as const, ...(receiver.kind === 'human' && receiver.id ? { assigneeId: receiver.id } : {}) };
     const view = this.create({ ...input, ...owner }, options);
     if (receiver.kind === 'agent' && options.route) setTaskRoute(this.s.db, receiver.id, view.id, { ...options.route, reason: `given by ${nameOf(this.s, input.createdBy)}`, at: this.s.clock.now() });
@@ -184,12 +190,15 @@ export class TaskServiceImpl implements TaskService {
   }
 
   /** Gives task `id` to `to` ("me", "team", an agent, the person or a colleague by id); "team" picks one owner now. */
-  async give(id: string, to: string, by: string, input: { note?: string; effort?: Effort; fact?: string; givenIn?: string } = {}): Promise<TaskView> {
+  async give(id: string, to: string, by: string, input: { note?: string; effort?: Effort; exactRoute?: ExactRoute; fact?: string; givenIn?: string } = {}): Promise<TaskView> {
     const task = this.require(id);
     const route = input.effort ? { effort: input.effort } : undefined;
     let receiver = receiverOf(to, by);
-    if (receiver.kind === 'team') receiver = await pickOwner(this, task, by);
-    const give: GiveInput = { ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}), ...(input.givenIn ? { givenIn: input.givenIn } : {}) };
+    if (receiver.kind === 'team') {
+      const exact = taskExact(this.s.catalog, task.ledger.exactRoute, input.exactRoute, route);
+      receiver = await pickOwner(this, task, by, undefined, exact);
+    }
+    const give: GiveInput = { exactRoute: input.exactRoute, ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}), ...(input.givenIn ? { givenIn: input.givenIn } : {}) };
     return giveTask(this, id, receiver, by, give);
   }
 
@@ -268,7 +277,7 @@ export class TaskServiceImpl implements TaskService {
   // ------------------------------------------------------------- shared internals
 
   /** #53 wave B piece 2: hands plan point `itemId` to `to` – a linked child task, ticked there when done (tasks/checklist.ts). */
-  handOverItem(id: string, itemId: string, to: string, by: string, options: { givenIn?: string } = {}): Promise<TaskView> { return handOverItem(this, id, itemId, to, by, options); }
+  handOverItem(id: string, itemId: string, to: string, by: string, options: { givenIn?: string; exactRoute?: ExactRoute } = {}): Promise<TaskView> { return handOverItem(this, id, itemId, to, by, options); }
 
   /** #53 wave B piece 2b: the person's one answer to a bundled "Waiting on you" card (tasks/cards.ts). */
   answerCard(input: CardAnswer, by: string): TaskView[] { return answerCard(this, input, by); }
@@ -289,6 +298,10 @@ export class TaskServiceImpl implements TaskService {
     }
     const draft: Task = structuredClone(current);
     change(draft);
+    // A watcher or undo may replace the whole ledger from an earlier snapshot. Never lose a newer lock.
+    if (current.ledger.exactRoute !== undefined) {
+      draft.ledger.exactRoute = mergeExact(current.ledger.exactRoute, draft.ledger.exactRoute);
+    }
     draft.rev = current.rev + 1;
     draft.updatedAt = this.s.clock.now();
     if (!this.repo.save(draft, current.rev)) {

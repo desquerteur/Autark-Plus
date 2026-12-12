@@ -50,6 +50,7 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { hasTrace, type SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { Engine } from '../engines/types.ts';
+import { guardExact } from '../routing/exact-dispatch.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { DeltaInput, DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
@@ -163,7 +164,8 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const taskNote = request.reason === 'message' ? undefined : request.notes.at(-1)?.text;
   const taskText = task ? [task.title, taskNote ?? task.notes].map((part) => part.trim()).filter(Boolean).join('\n') : undefined;
   // v2 15.11.2026: the entries the call before the turn opened come first in it (subconscious/look.ts), then a kept trace.
-  const trace = await subconsciousTrace(services, request.signal, { agent, thread, conversationId, taskId: task?.id, mode: mode.key, said, woke, ...(taskText ? { taskText } : {}), ...(needsVision ? { vision: true } : {}), ...(onCall ? { callId: onCall } : {}), signal: request.signal }); // FIXES-3 D2: a running call's line does not wait for it
+  // A restricted turn cannot run the usual pre-routing helper before checking its route.
+  const trace = agent.modelPolicy?.exactRoute !== undefined || task?.exactRoute !== undefined ? undefined : await subconsciousTrace(services, request.signal, { agent, thread, conversationId, taskId: task?.id, mode: mode.key, said, woke, ...(taskText ? { taskText } : {}), ...(needsVision ? { vision: true } : {}), ...(onCall ? { callId: onCall } : {}), signal: request.signal }); // FIXES-3 D2: a running call's line does not wait for it
   // 17.11.2026 (the model settles): the one question whether this turn's context starts anew anyway (boundary.ts) – off a
   // boundary the router keeps the model the session is on, whoever asks for another; the model I am on is that session's,
   // else my newest done run's (next-route.ts returnChoice). A request in force – my step's effort over my task's, the model
@@ -241,6 +243,7 @@ export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
   return {
     agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode, text: plan.focus,
     previous: plan.previous, ...(plan.boundary !== undefined ? { boundary: plan.boundary } : {}), exclude, needs: plan.needsVision ? { vision: true } : undefined,
+    ...(plan.exactRoute ? { exactRoute: plan.exactRoute } : {}),
     ...splitRoute(plan), // B-057 S10: a split's own model choice (routing/split-route.ts)
   };
 }
@@ -295,11 +298,13 @@ function inputLine(item: RoutedTurn['input'][number]): string {
 
 /** Resolves engine/account/model for a route, then prompt, tool offer, session and turn input. */
 export async function buildTurn(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, route: RouteDecision, repairNotes: string[]): Promise<RoutedTurn> {
+  guardExact(services, plan.exactRoute, route);
   const engine = services.engines.get(route.engine);
   const account = services.accounts.get(route.accountId);
   if (!account) throw new WorkforceError('unavailable', 'The chosen account is not available.');
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
+  guardExact(services, plan.exactRoute, route, { engine, account, model });
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
   let prompt = services.context.prompt(promptInput);
   let offer = offeredTools(services, plan, engine.caps); // B-049 F4: may grow by learned tools below (fresh session only); a part gets its agent's, like its parent

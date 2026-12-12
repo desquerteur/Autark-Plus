@@ -9,7 +9,7 @@
 // Never: spawns processes, reads files, or keeps account details beyond the values it returns.
 
 import type { Effort } from '../../../shared/model/providers.ts';
-import type { EngineModel } from '../types.ts';
+import type { EngineModel, EngineTurnInput } from '../types.ts';
 import { isRecord, normalizeEffort, str } from '../shared.ts';
 
 export const CLAUDE_EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -63,6 +63,20 @@ export function parseInitialize(value: unknown): ClaudeInit | undefined {
   const raw = isRecord(value.account) ? value.account : undefined;
   const account = raw ? { email: clip(raw.email, 200), organization: clip(raw.organization, 200), plan: clip(raw.subscriptionType ?? raw.subscription_type, 40) } : undefined;
   return models.length || account ? { models, account } : undefined;
+}
+
+/** A static fallback or a missing effort list is not account-specific confirmation. */
+export function confirmsClaude(init: unknown, input: EngineTurnInput): boolean {
+  const exact = input.exactRoute;
+  if (!exact || input.keep || exact.model !== 'claude:' + input.model || exact.effort !== input.effort ||
+      input.effort === 'none' || (exact.accountId && exact.accountId !== input.account.id)) return false;
+  // Only raw CLI values from this successful initialize. No alias, static fallback or normalized effort.
+  if (!isRecord(init) || !Array.isArray(init.models) || init.availableModels !== undefined) return false;
+  const rows = init.models.filter(row => isRecord(row) && row.value === cliModel(input.model));
+  if (rows.length !== 1) return false;
+  const row = rows[0];
+  return row.supportsEffort !== false && row.supports_effort !== false &&
+    Array.isArray(row.supportedEffortLevels) && row.supportedEffortLevels.includes(exact.effort);
 }
 
 /** The `--model` value (and modelUsage key) of a catalog model id: `<id>-1m` → `<id>[1m]`. */

@@ -197,6 +197,7 @@ export class SplitServiceImpl implements SplitService {
       parentThread: group.thread, ...(group.conversationId ? { parentConversationId: group.conversationId } : {}),
       ...(group.taskId ? { parentTaskId: group.taskId } : {}), context: split.context, ...(group.modeKey ? { modeKey: group.modeKey } : {}),
       ...(cwd ? { cwd } : {}), ...(split.model ? { model: split.model } : {}), ...(split.effort ? { effort: split.effort } : {}),
+      ...(split.exactRoute !== undefined ? { exactRoute: split.exactRoute } : {}),
       ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
       ...(split.chat ? { chat: split.chat } : {}), // 13.11.2026: the chat its run is for
       ...(group.parentSession ? { parentSession: group.parentSession } : {}), // B-080: what a 'fork' part forks (fork.ts)
@@ -230,7 +231,7 @@ export class SplitServiceImpl implements SplitService {
   tune(splitId: string, change: { model?: string; effort?: string; temperature?: number }): Split | undefined {
     const split = this.core.repo.getSplit(splitId);
     if (!split || !LIVE_SPLITS.includes(split.status)) return undefined;
-    const next = this.core.repo.updateSplit(splitId, checkTune(this.core, split.idx, change));
+    const next = this.core.repo.updateSplit(splitId, checkTune(this.core, split.idx, change, split.exactRoute));
     this.core.emit([split.groupId]);
     return next;
   }
