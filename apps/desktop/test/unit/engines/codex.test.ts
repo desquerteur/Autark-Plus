@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CodexOverrideError } from '../../../src/runtime/accounts/executables.ts';
 import { CodexEngine, threadGone } from '../../../src/runtime/engines/codex/engine.ts';
 import { RpcError } from '../../../src/runtime/engines/codex/rpc.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
@@ -265,6 +266,44 @@ test('codex: a loaded thread opened in a task worktree is not reused in another 
   const renewed = await e.run(turnInput({ cwd: '/work' }).input);
   assert.deepEqual(bare(renewed.session), { ref: 'thr_2', generation: 1 }); // B-049 F7 adds the native turn id
   assert.equal(fake.state.requests.filter((r: any) => r.method === 'thread/start').at(-1).params.cwd, '/work');
+  await e.dispose();
+});
+
+test('codex: idle server rechecks an explicit bundle before respawning and can recover after repair', async () => {
+  const fake = appServer();
+  const message = 'codex-exe.txt requires codex-code-mode-host.exe';
+  let available = true;
+  const finder = { find: async () => {
+    if (!available) throw new CodexOverrideError(message);
+    return { command: '/bin/codex', path: '/bin/codex', prefixArgs: [], source: 'codex-exe.txt' };
+  } };
+  const e = engine(fake.spawn, { finder });
+  const a = account();
+  try {
+    await e.listModels(a);
+    await e.disposeIdle(Number.MAX_SAFE_INTEGER);
+    available = false;
+    assert.deepEqual(await e.checkAccount(a), { state: 'error', message });
+    assert.equal(fake.calls.length, 1, 'no second spawn without the helper');
+    available = true;
+    await e.listModels(a);
+    assert.equal(fake.calls.length, 2);
+  } finally { await e.dispose(); }
+});
+
+test('codex: invalid AUTARK_CODEX_EXE preserves the configuration error on startup', async () => {
+  const fake = appServer();
+  const message = 'Set AUTARK_CODEX_EXE to a fully qualified drive or UNC path to codex.exe, or unset it and restart Autark.';
+  const finder = { find: async () => { throw new CodexOverrideError(message); } };
+  const e = engine(fake.spawn, { finder });
+  const { input } = turnInput();
+  assert.deepEqual(await e.checkAccount(input.account), { state: 'error', message });
+  const result = await e.run(input);
+  assert.equal(result.stop, 'error');
+  assert.equal(result.error?.code, 'unavailable');
+  assert.equal(result.error?.message, message);
+  await assert.rejects(e.consumeReset(input.account, 'reset-1'), { code: 'unavailable', message });
+  assert.equal(fake.calls.length, 0);
   await e.dispose();
 });
 

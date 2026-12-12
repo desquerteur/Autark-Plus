@@ -16,6 +16,28 @@ secrets catalog (encrypted with the system keychain) and are shown to agents onl
 A second plan of the same provider (for example two Claude plans) is a normal second row. Rows can be renamed and show a logo and the quota
 that the provider reports.
 
+## Selecting the Codex CLI on Windows
+
+If the Codex desktop cache is out of date, you can select a trusted official Windows bundle for Autark without changing PATH, shortcuts, account homes or the vendor cache.
+
+Windows desktop selection order:
+
+1. `AUTARK_CODEX_EXE` in the launching process, if set. Useful for testing or recovery.
+2. `%APPDATA%\Autark Companies\codex-exe.txt` (the shared companies directory beside Autark's data folder). This applies to every desktop company for this Windows user. Isolated test and headless profiles do not load this desktop file.
+3. Automatic discovery, including the desktop cache and PATH, **only when neither selection exists**.
+
+For a persistent selection, save one fully qualified path to `codex.exe` as a regular UTF-8 text file. Use a drive path or UNC path without quotes, arguments or variable references. A BOM and one final line break are optional. Example file contents:
+
+```text
+D:\Official Tools\Codex\codex.exe
+```
+
+Keep `codex.exe` and `codex-code-mode-host.exe` together from the same official release in a stable, trusted directory outside Autark's installation. Treat write access to the file and bundle like access to the app itself. Autark checks both files are accessible, not that versions or signatures match. It never auto-updates a selected bundle. An unreadable, empty or invalid selection or a missing helper blocks Codex instead of silently choosing another copy.
+
+The runtime reads the file once on first use. Fully quit all running companies and start Autark normally after changes. Ordinary starts, background starts and update relaunches of builds supporting this setting use the same file. For a CLI upgrade, stage the new pair in a separate folder, back up the path file and replace it with the new path. Keep the old bundle until verified. A newer CLI alone does not grant model access.
+
+For a one-session override, set `$env:AUTARK_CODEX_EXE = 'D:\Official Tools\Codex\codex.exe'` in PowerShell before starting Autark from that shell. To roll back, quit all companies, restore the previous file (or remove it for automatic discovery), clear any process override with `Remove-Item Env:AUTARK_CODEX_EXE -ErrorAction SilentlyContinue`, then relaunch. Older builds without file support ignore the file.
+
 ## Which account runs a turn
 
 The account for a turn is chosen in this order:

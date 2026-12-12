@@ -16,7 +16,7 @@
 import os from 'node:os';
 import { ENV_KEY_PROVIDERS, type DetectionReport } from '../../shared/model/providers.ts';
 import type { Supervisor } from '../system/supervisor.ts';
-import type { CliId, Executable, ExecutableFinder } from './executables.ts';
+import { CodexOverrideError, type CliId, type Executable, type ExecutableFinder } from './executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, parseClaudeStatus, parseCodexStatus, runCli } from './cli.ts';
 import { childEnv } from '../engines/codex/server.ts';
 import { ACP_PROVIDERS, AcpLaunches, acpProvider, probeSignedIn } from '../engines/acp/providers.ts';
@@ -71,7 +71,11 @@ async function detectClis(deps: DetectDeps, env: NodeJS.ProcessEnv): Promise<Cli
   const cwd = cwdOf(deps);
   const launches = deps.launches ?? new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env });
   return Promise.all(CLIS.map(async ({ provider, exe: id }): Promise<Cli> => {
-    const exe = await deps.finder.find(id);
+    // A broken selection must not abort the whole scan. Codex startup reports the precise error.
+    const exe = await deps.finder.find(id).catch((error: unknown) => {
+      if (id === 'codex' && error instanceof CodexOverrideError) return null;
+      throw error;
+    });
     if (!exe) return { provider };
     const cli: Cli = { provider, path: exe.path };
     const childEnvironment = childEnv(env, {});

@@ -57,6 +57,7 @@ if ('windows' -notin $Skip) {
         Run 'npm ci (Windows)' { npm ci --no-fund --no-audit }
         $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
         Run 'package Windows x64' { npm run package -- --win --x64 }
+        Run 'verify Windows Codex selector' { node scripts/windows-codex.mjs --package dist/win-unpacked/resources/app.asar }
         foreach ($f in 'autark-windows-x64.exe', 'autark-windows-x64.exe.blockmap', 'latest.yml') {
             Copy-Item -LiteralPath (Join-Path 'dist' $f) -Destination $out
         }

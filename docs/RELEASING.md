@@ -28,6 +28,52 @@ GitHub release (needs `gh` signed in or `GH_TOKEN`) and uploads everything. `-Sk
 Requirements on the release PC: Node 24, JDK 21, Android SDK (`%LOCALAPPDATA%\Android\Sdk`), WSL distro `Ubuntu-24.04`
 with `scripts/release/wsl-setup.sh` run once as root, `gh`.
 
+## Windows Codex selection: packaging and local approval
+
+Both release-all and build-desktop check the Windows ASAR before collecting artifacts.
+For a manual build or a downloaded installer, extract the actual payload and run the
+same check from `apps/desktop` with dependencies installed (Node 24+):
+
+```powershell
+node scripts/windows-codex.mjs --package <path-to-app.asar>
+```
+
+Record its SHA-256. A failure blocks the package. This is a static check of both bundled
+runtimes and desktop wiring, **not** proof of an installed route. Never ship
+[the local selection](ACCOUNTS_AND_GEMINI.md), the CLI pair, a profile or smoke evidence.
+
+**Local approval for a pinned Astra coding host is separate from distributing the app.**
+Use the verifier from the reviewed release tree, not one supplied by an older candidate.
+For each change of build or helper, retain the previous installer, selection and helper pair.
+At an authorized switch, pause coding. Verify both a normal shortcut start and a real updater
+relaunch into this same build (either order). Fully exit all companies between checks.
+Do not simulate the updater with a flag. For each launch:
+
+1. Record the new desktop PID and process creation time (Unix milliseconds). Confirm
+   `AUTARK_CODEX_EXE` is absent from the actual desktop environment, including after update.
+   Compare the installed ASAR hash to the extracted candidate and verify the spawned
+   app-server path, CLI version and matching host against the trusted selection.
+2. For each launch start a fresh brief split explicitly requesting `codex:gpt-6.3-astra`
+   and `high` on the existing plan. Use a simple chat brief asking for READY only (no tools,
+   one call, no retries or switches). Keep the parent split call and result in the journal.
+   Check the reply, account and absence of rerouting or paid fallback. The gate compares
+   each original split request with the completed run: `by=request` alone can mean effort only.
+3. Save these observations outside the repo as UTF-8 JSON with two keys, `shortcut` and
+   `updater`. Each holds `pid`, `startedAt`, `runId`, `asarSha256` (lowercase),
+   `cliVersion` (x.y.z), `overridePresent`, `selectedPairVerified`, `ready` and `noFallback`.
+   Use numbers for PID/time and booleans for the last four. Never guess missing observations.
+
+```powershell
+node scripts/windows-codex.mjs --approve <installed-app.asar> <workforce.db> <launches.json>
+```
+
+This checks the operator observations against the archive and two completed journal rows
+(read-only). It does not attest to the provider or observe processes itself. Missing updater
+evidence means update approval is pending. On mismatch stop coding; restore the retained
+working build and selection at a coordinated switch and revalidate the route before resuming.
+An older binary can silently ignore the file. Neither automatic discovery nor a saved policy
+is proof of the route. Do not repair by modifying vendor caches.
+
 ## Tags
 
 The local clone also carries teydra/OpenAutark's upstream tags (`v0.3.10`, `v0.3.11`, ...), which point to *their*

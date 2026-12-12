@@ -97,6 +97,17 @@ test('the Codex desktop app\'s own copy is left to the app: nothing runs', async
   }
 });
 
+for (const source of ['AUTARK_CODEX_EXE', 'codex-exe.txt'] as const) {
+  test(source + ' outside vendor paths skips the updater before even a version probe', async () => {
+    const file = 'D:\\Official Tools\\Codex\\codex.exe';
+    const r = rig({ codex: { ...exe(file), source } }, { next: '0.171.0' });
+    assert.equal(await updateCli('codex', r.deps), 'app');
+    assert.equal(r.calls.length, 0);
+    assert.deepEqual(r.updated, []);
+    assert.equal(r.clears(), 0);
+  });
+}
+
 test('the same version afterwards is current: no relist, no log line', async () => {
   const r = rig({ codex: exe(STANDALONE) }, { next: '0.167.0' });
   assert.equal(await updateCli('codex', r.deps), 'current');

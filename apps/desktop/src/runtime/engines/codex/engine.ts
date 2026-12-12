@@ -28,7 +28,7 @@ import { traceInput } from '../trace-text.ts';
 import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { forkParams, forkThread } from './fork.ts'; // B-057
 import type { Supervisor } from '../../system/supervisor.ts';
-import type { ExecutableFinder } from '../../accounts/executables.ts';
+import { codexStartupMessage, type ExecutableFinder } from '../../accounts/executables.ts';
 import { CodexServer, pickAgain } from './server.ts';
 import { RPC_TIMEOUT, RpcError, threadGone, type RpcClient } from './rpc.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
@@ -108,7 +108,7 @@ export class CodexEngine implements Engine {
       const executable = await this.deps.finder.find('codex');
       if (!executable) throw Object.assign(new Error('Codex is not installed.'), { code: 'unavailable' });
       server = new CodexServer({
-        key: account.id, home: account.home, executable, supervisor: this.deps.supervisor, cwd: this.deps.cwd,
+        key: account.id, home: account.home, executable, finder: this.deps.finder, supervisor: this.deps.supervisor, cwd: this.deps.cwd,
         version: this.deps.version, idleMs: this.deps.idleMs, env: this.deps.env,
         onLimits: (params) => this.limitsPushed(account.id, params),
         onExit: () => { this.loaded.delete(account.id); },
@@ -135,7 +135,7 @@ export class CodexEngine implements Engine {
   async checkAccount(account: Account, options: { details?: boolean } = {}): Promise<AccountCheck> {
     let rpc;
     try { rpc = await (await this.server(account)).rpc(); }
-    catch { return { state: 'error', message: 'Codex is not installed or could not start.' }; }
+    catch (error) { return { state: 'error', message: codexStartupMessage(error) }; }
     return readCodexAccount(rpc, { details: options.details === true, now: this.now, seen: (raw) => this.lastLimits.set(account.id, raw) });
   }
 
@@ -143,7 +143,7 @@ export class CodexEngine implements Engine {
   async consumeReset(account: Account, idempotencyKey: string, creditId?: string): Promise<unknown> {
     let rpc;
     try { rpc = await (await this.server(account)).rpc(); }
-    catch { throw new WorkforceError('unavailable', 'Codex is not installed or could not start.'); } // nothing was sent
+    catch (error) { throw new WorkforceError('unavailable', codexStartupMessage(error)); } // nothing was sent
     return consumeResetCredit(rpc, idempotencyKey, creditId);
   }
 
@@ -167,8 +167,8 @@ export class CodexEngine implements Engine {
     try {
       server = await this.server(input.account);
       rpc = await server.rpc();
-    } catch {
-      return { text: '', stop: 'error', error: ERR.unavailable('Codex is not installed or could not start.') };
+    } catch (error) {
+      return { text: '', stop: 'error', error: ERR.unavailable(codexStartupMessage(error)) };
     }
     const names = new ToolNames(input.tools);
     const supported = this.efforts.get(input.model) ?? [];

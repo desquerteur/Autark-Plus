@@ -10,7 +10,7 @@
 // turns. Never: reads CODEX_HOME files (only the login file's stamp) – the official CLI owns authentication.
 
 import type { Supervisor, Lease } from '../../system/supervisor.ts';
-import type { Executable, ExecutableFinder } from '../../accounts/executables.ts';
+import { CodexOverrideError, type Executable, type ExecutableFinder } from '../../accounts/executables.ts';
 import { RpcClient, RpcError, type RpcNotification } from './rpc.ts';
 import { SERVER_CONFIG, WORKSPACE_FEATURES } from './isolation.ts';
 import { promises as fsp } from 'node:fs';
@@ -45,6 +45,7 @@ export interface CodexServerOptions {
   key: string; // account id (lease owner)
   home?: string; // CODEX_HOME (the account's own; undefined: the env's CODEX_HOME – tests only)
   executable: Executable;
+  finder?: Pick<ExecutableFinder, 'find'>;
   supervisor: Supervisor;
   cwd: string;
   version: string;
@@ -183,7 +184,14 @@ export class CodexServer {
   }
 
   private async launch(): Promise<RpcClient> {
-    const { executable, supervisor, home } = this.options;
+    const { executable, supervisor, home, finder } = this.options;
+    // Servers outlive their processes. Never respawn a pinned CLI with a missing helper or a different selection.
+    if (executable.source) {
+      const current = await finder?.find('codex');
+      if (current?.source !== executable.source || current.command !== executable.command) {
+        throw new CodexOverrideError(`${executable.source} changed. Check the selected Codex bundle and restart Autark.`);
+      }
+    }
     const off = [...UNSAFE_FEATURES, ...WORKSPACE_FEATURES];
     const args = [
       ...executable.prefixArgs, 'app-server', '--listen', 'stdio://',

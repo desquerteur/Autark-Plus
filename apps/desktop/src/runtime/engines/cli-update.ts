@@ -49,7 +49,7 @@ export interface CliUpdateDeps {
   timeoutMs?: number;
 }
 
-/** 'app': a copy inside an app, which brings its own updates – nothing runs. */
+/** 'app' covers app-managed and explicitly selected bundles. No updater or version probe runs. */
 export type CliUpdateOutcome = 'updated' | 'current' | 'busy' | 'missing' | 'unused' | 'failed' | 'app';
 
 const UPDATE_TIMEOUT_MS = 10 * 60_000;
@@ -79,9 +79,9 @@ function npmCodex(exe: Executable): boolean {
   return [exe.command, ...exe.prefixArgs].some((part) => part.toLowerCase().startsWith(own));
 }
 
-/** How this install updates (see the header); undefined for a copy inside an app. */
+/** How this install updates (see the header). Externally maintained bundles have no route. */
 async function updateRoute(cli: UpdatedCli, exe: Executable, deps: Pick<CliUpdateDeps, 'finder' | 'platform'>, env: NodeJS.ProcessEnv): Promise<InstallRoute | undefined> {
-  if (IN_APP.test(exe.command) || IN_APP.test(exe.path)) return undefined;
+  if (exe.source !== undefined || IN_APP.test(exe.command) || IN_APP.test(exe.path)) return undefined;
   const npm = cli === 'codex' && npmCodex(exe) ? await deps.finder.find('npm') : null;
   if (npm) return npmInstaller(npm, deps.platform ?? process.platform, env);
   return { command: exe.command, args: [...exe.prefixArgs, 'update'], env };

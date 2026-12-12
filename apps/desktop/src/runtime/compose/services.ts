@@ -60,7 +60,7 @@ import { ModeLibrary } from '../modes/service.ts';
 import { Notifications } from '../notify/service.ts';
 import { AccountServiceImpl } from '../accounts/service.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
-import { ExecutableFinder } from '../accounts/executables.ts';
+import { defaultFinderEnv, ExecutableFinder } from '../accounts/executables.ts';
 import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
@@ -187,7 +187,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
   const supervisor = new Supervisor({ log });
-  const finder = new ExecutableFinder();
+  const finder = new ExecutableFinder(defaultFinderEnv(host.app.companies?.dir));
   // One prompt set for the runtime – the shipped prompts and the person's own versions in <data>/prompts (any prompt).
   const prompts = new PromptTemplates(() => path.join(paths.resources, 'prompts'), () => log, { data: () => paths.data });
   if (s.rootWatcher) prompts.watch(s.rootWatcher);

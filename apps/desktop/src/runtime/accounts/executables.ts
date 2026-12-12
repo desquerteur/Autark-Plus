@@ -6,7 +6,7 @@
 // Owns: candidate paths (ported from legacy accounts.cjs findExecutable), Windows npm `.cmd` shim
 // resolution to the real `.exe`/script, and a cache so discovery runs once per process.
 // Never: executes anything itself (the fresh PATH comes from the injected reader) or reads files other
-// than a `.cmd` shim's few text lines.
+// than a .cmd shim and the optional desktop Codex path file.
 
 import { promises as fsp, constants as fsConstants } from 'node:fs';
 import * as path from 'node:path';
@@ -20,6 +20,7 @@ export interface Executable {
   command: string;
   prefixArgs: string[];
   path: string; // the file that was found (shim or binary)
+  source?: 'AUTARK_CODEX_EXE' | 'codex-exe.txt'; // The operator maintains this bundle.
 }
 
 export interface FsLike {
@@ -34,6 +35,8 @@ export interface FinderEnv {
   env: NodeJS.ProcessEnv;
   home: string;
   fs: FsLike;
+  /** Desktop only. Undefined result means no file; a broken selection must reject. */
+  readCodexPath?: () => Promise<string | undefined>;
   /** Windows: the machine + current user PATH as the registry has it now (forced lookups only); undefined = unknown. */
   freshPath?: () => Promise<string | undefined>;
 }
@@ -41,11 +44,30 @@ export interface FinderEnv {
 /** What Codex's code mode runs scripts in (every tool call of an agent), beside its codex.exe. */
 const CODEX_HELPER = 'codex-code-mode-host.exe';
 
-export function defaultFinderEnv(): FinderEnv {
+// Shared across this Windows user's desktop companies, outside the installation and account homes.
+// Only a missing entry means no selection. Do not treat a broken link or read failure as absence.
+async function readCodexPath(dir: string): Promise<string | undefined> {
+  const file = path.join(dir, 'codex-exe.txt');
+  try {
+    const stat = await fsp.lstat(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    });
+    if (!stat) return undefined;
+    if (!stat.isFile() || stat.size > 128 * 1024) throw new Error('Expected a small regular file');
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(await fsp.readFile(file));
+    return text.replace(/\r?\n$/, '');
+  } catch {
+    throw new CodexOverrideError('codex-exe.txt could not be read. Restore a regular UTF-8 file in the Autark Companies folder or remove it and restart Autark.');
+  }
+}
+
+export function defaultFinderEnv(companiesDir?: string): FinderEnv {
   return {
     platform: process.platform,
     env: process.env,
     home: os.homedir(),
+    ...(companiesDir ? { readCodexPath: () => readCodexPath(companiesDir) } : {}),
     freshPath: freshPath(), // a private supervisor until composition hands its own (fresh-path.ts)
     fs: {
       stat: (p) => fsp.stat(p),
@@ -56,15 +78,32 @@ export function defaultFinderEnv(): FinderEnv {
   };
 }
 
+export class CodexOverrideError extends Error {}
+
+export function codexStartupMessage(error: unknown): string {
+  return error instanceof CodexOverrideError ? error.message : 'Codex is not installed or could not start.';
+}
+
 export class ExecutableFinder {
   private readonly cache = new Map<CliId, Promise<Executable | null>>();
   private readonly deps: FinderEnv;
+  private persistedCodex?: Promise<string | undefined>;
 
   constructor(deps: FinderEnv = defaultFinderEnv()) {
     this.deps = deps;
   }
 
-  find(id: CliId, options: { force?: boolean } = {}): Promise<Executable | null> {
+  async find(id: CliId, options: { force?: boolean } = {}): Promise<Executable | null> {
+    if (id === 'codex' && this.deps.platform === 'win32') {
+      const override = this.deps.env.AUTARK_CODEX_EXE;
+      // Explicit configuration errors must reach the caller, even with a cached alternative.
+      if (override !== undefined) return this.explicitCodex(override, 'AUTARK_CODEX_EXE');
+      // Snapshot once per runtime, even across forced rescans. Validate the pair on every lookup.
+      if (this.deps.readCodexPath) {
+        const saved = await (this.persistedCodex ??= this.deps.readCodexPath());
+        if (saved !== undefined) return this.explicitCodex(saved, 'codex-exe.txt');
+      }
+    }
     if (options.force) this.cache.delete(id);
     let found = this.cache.get(id);
     if (!found) {
@@ -74,9 +113,32 @@ export class ExecutableFinder {
     return found;
   }
 
-  /** Forget everything (after an install). */
+  /** Forget automatic discovery results (after an install), not the desktop selection. */
   clear(): void {
     this.cache.clear();
+  }
+
+  private async explicitCodex(exe: string, source: NonNullable<Executable['source']>): Promise<Executable> {
+    const reset = source === 'codex-exe.txt' ? 'remove codex-exe.txt from the Autark Companies folder' : 'unset AUTARK_CODEX_EXE';
+    // win32.isAbsolute also accepts current-drive roots and device paths.
+    const parts = exe.split(/[\\/]/);
+    const unc = parts[0] === '' && parts[1] === '';
+    const rooted = unc ? parts.length >= 5 : /^[a-z]:$/i.test(parts[0] ?? '');
+    const names = parts.slice(unc ? 2 : 1);
+    if (!rooted || names.at(-1)?.toLowerCase() !== 'codex.exe' ||
+        names.some((name) => !name || /[<>:"|?*\x00-\x1f]|[. ]$/.test(name))) {
+      throw new CodexOverrideError(`Set ${source} to a fully qualified drive or UNC path to codex.exe, or ${reset} and restart Autark.`);
+    }
+    const { fs } = this.deps;
+    for (const file of [exe, path.win32.join(path.win32.dirname(exe), CODEX_HELPER)]) {
+      try {
+        if (!(await fs.stat(file)).isFile()) throw new Error('Expected a file');
+        await fs.access(file, fsConstants.R_OK);
+      } catch {
+        throw new CodexOverrideError(`${source} requires an accessible file at "${file}". Restore the matching official Codex bundle or ${reset} and restart Autark.`);
+      }
+    }
+    return { command: exe, prefixArgs: [], path: exe, source };
   }
 
   private async locate(id: CliId, force: boolean): Promise<Executable | null> {

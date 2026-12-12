@@ -2,11 +2,14 @@
 // on Windows also searches the machine + user PATH as the registry has it now (fresh-path.ts: two fixed
 // `reg.exe query` calls, %VARS% expanded, undefined on any failure), and the standalone Codex installer's
 // %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe is a fixed candidate.
-// Owns: nothing in production. Never runs reg.exe or touches the disk (scripted runner, supervisor and fs).
+// Owns: nothing in production. Never runs reg.exe. Only the desktop configuration tests touch disk (isolated temp folders).
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { ExecutableFinder, type FinderEnv, type FsLike } from '../../../src/runtime/accounts/executables.ts';
+import { defaultFinderEnv, ExecutableFinder, type FinderEnv, type FsLike } from '../../../src/runtime/accounts/executables.ts';
 import { expandVars, freshPath, parseRegPath } from '../../../src/runtime/accounts/fresh-path.ts';
 import type { CliResult } from '../../../src/runtime/accounts/cli.ts';
 import { fakeSpawn, testSupervisor, tick } from '../engines/fakes.ts';
@@ -83,6 +86,138 @@ function finderOn(files: Record<string, string>, fresh?: string) {
   };
   return { finder: new ExecutableFinder(env), reads };
 }
+
+async function desktopConfig(t: TestContext) {
+  const dir = await mkdtemp(join(tmpdir(), 'autark-codex-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'codex-exe.txt');
+  const exe = 'D:\\Official Tools\\codex.exe';
+  const helper = 'D:\\Official Tools\\codex-code-mode-host.exe';
+  const old = 'C:\\Users\\p\\AppData\\Local\\OpenAI\\Codex\\bin\\hash';
+  const files = {
+    [exe]: '', [helper]: '', [old + '\\codex.exe']: '', [old + '\\codex-code-mode-host.exe']: '',
+    [ENV.PATH + '\\node.exe']: '', '/usr/bin/codex': '',
+  };
+  const launch = (overrides: Partial<FinderEnv> = {}) => new ExecutableFinder({
+    ...defaultFinderEnv(dir), platform: 'win32', home: 'C:\\Users\\p', env: ENV, fs: disk(files), ...overrides,
+  });
+  return { file, exe, helper, old: old + '\\codex.exe', launch, files };
+}
+
+test('Windows desktop: new runtimes read the same persisted path without an env override; removal restores discovery', async (t) => {
+  const { file, exe, old, launch } = await desktopConfig(t);
+  assert.equal((await launch().find('codex'))?.command, old);
+  await writeFile(file, '\uFEFF' + exe + '\r\n');
+  const expected = { command: exe, path: exe, prefixArgs: [], source: 'codex-exe.txt' };
+  const running = launch();
+  assert.deepEqual(await running.find('codex'), expected);
+  assert.deepEqual(await launch().find('codex', { force: true }), expected);
+  await rm(file);
+  running.clear();
+  assert.deepEqual(await running.find('codex', { force: true }), expected, 'no mid-session downgrade');
+  assert.equal((await launch().find('codex'))?.command, old);
+});
+
+test('Windows desktop: bad config and missing bundle files never fall through to a usable cache', async (t) => {
+  const { file, exe, helper, launch, files } = await desktopConfig(t);
+  for (const value of ['', ' ', 'codex.exe', exe + '\n' + exe, exe + ' --version', 'D:\\other.exe']) {
+    await writeFile(file, value);
+    await assert.rejects(launch().find('codex'), /codex-exe\.txt.*fully qualified/);
+  }
+  await writeFile(file, exe);
+  for (const missing of [exe, helper]) {
+    const fs = disk(files);
+    const access = fs.access;
+    fs.access = async (p, mode) => { if (p === missing) throw new Error('EACCES'); await access(p, mode); };
+    await assert.rejects(launch({ fs }).find('codex', { force: true }), (e: Error) =>
+      e.message.includes('codex-exe.txt') && e.message.includes(missing));
+  }
+  await rm(file);
+  await writeFile(file, Buffer.from([0xff, 0xfe, 0x41]));
+  await assert.rejects(launch().find('codex'), /codex-exe\.txt.*read/i);
+  await rm(file);
+  await mkdir(file);
+  await assert.rejects(launch().find('codex'), /codex-exe\.txt.*read/i);
+});
+
+test('Windows desktop: env wins even when invalid; other CLIs and platforms ignore the file', async (t) => {
+  const { file, exe, launch } = await desktopConfig(t);
+  await writeFile(file, exe);
+  await assert.rejects(launch({ env: { ...ENV, AUTARK_CODEX_EXE: '' } }).find('codex'), /AUTARK_CODEX_EXE/);
+  await writeFile(file, '');
+  assert.equal((await launch({ env: { ...ENV, AUTARK_CODEX_EXE: exe } }).find('codex'))?.source, 'AUTARK_CODEX_EXE');
+  assert.equal((await launch().find('node'))?.command, ENV.PATH + '\\node.exe');
+  assert.equal((await launch({ platform: 'linux', env: { PATH: '/usr/bin' } }).find('codex'))?.command, '/usr/bin/codex');
+});
+
+test('AUTARK_CODEX_EXE wins over a cached usable desktop copy and PATH, including forced lookups', async () => {
+  const cached = String.raw`${ENV.LOCALAPPDATA}\OpenAI\Codex\bin\22cfb1d302613eae`;
+  const files = {
+    [`${cached}\\codex.exe`]: '', [`${cached}\\codex-code-mode-host.exe`]: '',
+    [`${ENV.PATH}\\codex.exe`]: '',
+  };
+  for (const dir of [String.raw`D:\Official Tools\Codex`, String.raw`\\server\shared tools\Codex`]) {
+    const exe = `${dir}\\codex.exe`;
+    const env = { ...ENV };
+    const fs = disk({ ...files, [exe]: '', [`${dir}\\codex-code-mode-host.exe`]: '' });
+    let reads = 0;
+    const finder = new ExecutableFinder({ platform: 'win32', env, home: 'C:\\Users\\p', fs, freshPath: async () => { reads++; return ENV.PATH; } });
+    const original = `${cached}\\codex.exe`;
+    assert.deepEqual(await finder.find('codex'), { command: original, prefixArgs: [], path: original });
+    env.AUTARK_CODEX_EXE = exe;
+    const expected = { command: exe, prefixArgs: [], path: exe, source: 'AUTARK_CODEX_EXE' };
+    assert.deepEqual(await finder.find('codex'), expected);
+    assert.deepEqual(await finder.find('codex', { force: true }), expected);
+    assert.equal(reads, 0);
+  }
+});
+
+test('AUTARK_CODEX_EXE rejects empty, relative, device, malformed UNC and wrong executable paths before disk access', async () => {
+  const fs = disk({ [`${ENV.PATH}\\codex.exe`]: '' });
+  let probes = 0;
+  const stat = fs.stat;
+  fs.stat = async (p) => { probes++; return stat(p); };
+  for (const value of [
+    '', '   ', 'codex.exe', 'bin\\codex.exe', 'C:codex.exe', '\\bin\\codex.exe', '/bin/codex.exe',
+    String.raw`\\?\C:\bin\codex.exe`, String.raw`\\.\C:\bin\codex.exe`, '//?/UNC/server/share/codex.exe',
+    String.raw`\\server\codex.exe`, String.raw`\\server\\codex.exe`, String.raw`\\\share\codex.exe`,
+    'C:\\bin\\other.exe', 'C:\\bin\\codex.cmd', 'C:\\bin\\codex.exe --version',
+  ]) {
+    const finder = new ExecutableFinder({ platform: 'win32', env: { ...ENV, AUTARK_CODEX_EXE: value }, home: 'C:\\Users\\p', fs });
+    await assert.rejects(finder.find('codex'), /AUTARK_CODEX_EXE.*fully qualified.*codex\.exe/, value);
+  }
+  assert.equal(probes, 0);
+});
+
+test('AUTARK_CODEX_EXE requires both accessible files even with a working PATH fallback', async () => {
+  const exe = 'D:\\Tools\\codex.exe';
+  const helper = 'D:\\Tools\\codex-code-mode-host.exe';
+  const env = { ...ENV, AUTARK_CODEX_EXE: exe };
+  for (const file of [exe, helper]) {
+    for (const failure of ['missing', 'directory', 'denied']) {
+      const files: Record<string, string> = { [`${ENV.PATH}\\codex.exe`]: '', [exe]: '', [helper]: '' };
+      if (failure !== 'denied') delete files[file];
+      if (failure === 'directory') files[`${file}\\child`] = '';
+      const fs = disk(files);
+      const access = fs.access;
+      fs.access = async (p, mode) => { if (p === file && failure === 'denied') throw new Error('EACCES'); await access(p, mode); };
+      const finder = new ExecutableFinder({ platform: 'win32', env, home: 'C:\\Users\\p', fs });
+      await assert.rejects(finder.find('codex'), (error: Error) => error.message.includes('AUTARK_CODEX_EXE') && error.message.includes(file), failure);
+    }
+  }
+});
+
+test('AUTARK_CODEX_EXE is ignored outside Windows and for other CLIs, and ordinary discovery errors still return null', async () => {
+  const linux = new ExecutableFinder({ platform: 'linux', env: { PATH: '/usr/bin', AUTARK_CODEX_EXE: '' }, home: '/home/p', fs: disk({ '/usr/bin/codex': '' }) });
+  assert.deepEqual(await linux.find('codex'), { command: '/usr/bin/codex', prefixArgs: [], path: '/usr/bin/codex' });
+  const node = `${ENV.PATH}\\node.exe`;
+  const win = new ExecutableFinder({ platform: 'win32', env: { ...ENV, AUTARK_CODEX_EXE: '' }, home: 'C:\\Users\\p', fs: disk({ [node]: '' }) });
+  assert.equal((await win.find('node'))?.command, node);
+  const fs = disk({});
+  fs.readdir = () => { throw new Error('unexpected discovery failure'); };
+  const ordinary = new ExecutableFinder({ platform: 'win32', env: ENV, home: 'C:\\Users\\p', fs });
+  assert.equal(await ordinary.find('codex'), null);
+});
 
 test('the standalone Codex installer\'s place is a fixed candidate (found without any PATH change)', async () => {
   const exe = 'C:\\Users\\p\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe';

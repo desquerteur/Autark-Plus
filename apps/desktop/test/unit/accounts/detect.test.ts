@@ -5,6 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CodexOverrideError } from '../../../src/runtime/accounts/executables.ts';
 import { detect, ENV_KEYS } from '../../../src/runtime/accounts/detect.ts';
 import { parseClaudeStatus, parseCodexStatus } from '../../../src/runtime/accounts/cli.ts';
 import { childEnv, STRIPPED_ENV } from '../../../src/runtime/engines/codex/server.ts';
@@ -29,6 +30,20 @@ function scripted() {
     setImmediate(() => { if (out !== undefined) call.child.stdout.write(out); setImmediate(() => call.child.exit(out === undefined ? 1 : 0)); });
   });
 }
+
+test('detect: an invalid explicit Codex selection blocks only Codex, not the other providers', async () => {
+  const { spawn, calls } = scripted();
+  const finder = fakeFinder({ claude: '/bin/claude' });
+  const find = finder.find.bind(finder);
+  finder.find = async (id) => {
+    if (id === 'codex') throw new CodexOverrideError('Invalid codex-exe.txt');
+    return find(id);
+  };
+  const report = await detect({ finder, supervisor: testSupervisor(spawn), fetch: offline, env: {} });
+  assert.deepEqual(report.clis.find(c => c.provider === 'codex'), { provider: 'codex' });
+  assert.equal(report.clis.find(c => c.provider === 'claude')?.loggedIn, true);
+  assert.ok(calls.every(call => call.command === '/bin/claude'));
+});
 
 test('detect: CLIs with version and login state, keys stripped from their environment; key variables by name only', async () => {
   const { spawn, calls } = scripted();
