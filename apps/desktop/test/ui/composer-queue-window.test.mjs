@@ -71,10 +71,11 @@ test('AF-016: queue three prompts while an agent works, edit and reorder them, t
   await page.locator('.composer [data-tour="run-stop"]').waitFor({ timeout: 15_000 });
 
   // 1. Ctrl+Enter: the other one than the default ("Send now") – into the queue.
-  await field.fill('Update the changelog');
+  await field.fill('/important Update the changelog');
   await field.press('Control+Enter');
   await list.waitFor();
   assert.deepEqual(await texts(), ['Update the changelog']);
+  assert.equal((await rpc.call('queue.get', { conversationId: chat.id })).items[0].priority, 'important', 'a level command preserves the keyboard queue choice');
   // 2. The caret's "Add to queue".
   await field.fill('Tag the release');
   await caret.click();

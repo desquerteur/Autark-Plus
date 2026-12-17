@@ -230,8 +230,10 @@ export function Composer(props: { chat: ConversationSummary }) {
       if (isDictating && !(await dictateIntoDraft())) return;
       const body = draft.value.text;
       if (!body.trim() && !draft.value.attachments.length && !draft.value.secrets?.length) return;
-      const deliver = (text: string, level: MessageLevel, mode: SendWhileWorking) =>
-        dispatchDraft(mode, chat.id, text, level, sent => mentionsIn(sent, chat), () => dispatch(text, level));
+      const way = how === 'now' || how === 'queue' ? how
+        : sendMode({ busy: (chat.live?.length ?? chat.working.length) > 0, queued: queueFor(chat.id).peek().items.length, other: how === 'other', preferred: preferredMode() });
+      const deliver = (text: string, level: MessageLevel) =>
+        dispatchDraft(sentLevel ? 'now' : way, chat.id, text, level, sent => mentionsIn(sent, chat), () => dispatch(text, level));
       const slash = sentLevel ? null : parseSlash(body);
       if (slash) {
         let sent = false;
@@ -240,15 +242,13 @@ export function Composer(props: { chat: ConversationSummary }) {
           chat,
           openModelMenu: () => setModelSignal(Date.now()),
           setLevel: (next) => updateDraft(chat.id, { level: next }),
-          send: (rest, options) => { sent = true; return deliver(rest, options?.level ?? draft.peek().level, how === 'queue' ? 'queue' : 'now'); },
+          send: (rest, options) => { sent = true; return deliver(rest, options?.level ?? draft.peek().level); },
         });
         if (clear && !sent && draft.peek().text === originalText) updateDraft(chat.id, { text: '' });
         return;
       }
-      const way = how === 'now' || how === 'queue' ? how
-        : sendMode({ busy: (chat.live?.length ?? chat.working.length) > 0, queued: queueFor(chat.id).peek().items.length, other: how === 'other', preferred: preferredMode() });
       // AF-016: a queued draft goes out later from the queue – its early line (if any) goes in finally, nothing is sent now.
-      await deliver(body, sentLevel ?? draft.value.level, sentLevel ? 'now' : way);
+      await deliver(body, sentLevel ?? draft.value.level);
     } finally {
       if (early && pendingSends.peek().some((line) => line.clientId === early && line.state === 'transcribing')) removePending(early); // nothing went out
       releasePreparation();
