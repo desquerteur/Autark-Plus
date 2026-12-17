@@ -16,7 +16,7 @@ import { directPair, type Conversation, type Member, type StatusLine } from '../
 import type { OrgService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
-import { pickLead } from './lead.ts';
+import { pickLead, type ProjectHomes } from './lead.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { activePerson } from '../people/repo.ts';
 
@@ -57,6 +57,7 @@ export interface MemberDeps {
   db: Db;
   convs: ConversationRepo;
   org?: OrgService;
+  projects?: ProjectHomes;
   nameOf(memberId: string): string;
 }
 
@@ -98,7 +99,8 @@ export function changeMembers(deps: MemberDeps, conversation: Conversation, chan
     const currentLead = active.find(m => m.role === 'lead')?.memberId;
     const wanted = change.lead && agents.includes(change.lead) ? change.lead
       : currentLead && agents.includes(currentLead) ? currentLead
-      : pickLead({ agentIds: agents, createdBy: conversation.createdBy, org });
+      : pickLead({ agentIds: agents, createdBy: conversation.createdBy, org,
+        projects: active.some(member => member.kind === 'human') ? deps.projects : undefined });
     for (const member of active) {
       if (member.kind !== 'agent') continue;
       const role: Member['role'] = member.memberId === wanted ? 'lead' : member.role === 'lead' ? 'member' : member.role;

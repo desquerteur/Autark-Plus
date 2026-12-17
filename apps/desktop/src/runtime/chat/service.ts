@@ -65,7 +65,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import '../contracts/people.ts';
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
-export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people'>>;
+export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'agentCore'>>;
 
 type SendInput = Parameters<ChatService['send']>[0];
 
@@ -116,7 +116,7 @@ export class ChatServiceImpl implements ChatService {
   }
 
   create(input: Parameters<ChatService['create']>[0]): Conversation {
-    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, now: this.s.clock.now(), nameOf: (id) => this.nameOf(id) }, input);
+    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, projects: this.s, now: this.s.clock.now(), nameOf: (id) => this.nameOf(id) }, input);
     this.emitConversation(conversation.id);
     return conversation;
   }
@@ -140,7 +140,7 @@ export class ChatServiceImpl implements ChatService {
   setMembers(id: string, change: { add?: string[]; remove?: string[]; lead?: string }, by: string): Member[] {
     const conversation = this.require(id);
     const leadBefore = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
-    const lines = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
+    const lines = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, projects: this.s, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
     const lead = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
     if (change.lead && lead === change.lead && lead !== leadBefore) lines.push({ type: 'lead_changed', text: `${this.nameOf(lead)} leads this chat now`, details: { memberId: lead, by } });
     for (const line of lines) this.status(id, line, { authorId: by });

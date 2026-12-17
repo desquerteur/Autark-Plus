@@ -12,7 +12,7 @@ import type { Conversation } from '../../shared/model/chat.ts';
 import type { ChatService, OrgService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
-import { pickLead } from './lead.ts';
+import { pickLead, type ProjectHomes } from './lead.ts';
 import { cleanSettings } from './sticky-model.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { activePerson } from '../people/repo.ts';
@@ -21,6 +21,7 @@ export interface CreateDeps {
   db: Db;
   convs: ConversationRepo;
   org?: OrgService;
+  projects?: ProjectHomes;
   now: number;
   nameOf(memberId: string): string;
 }
@@ -55,7 +56,8 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   };
   const spaceId = input.spaceId ?? (agentIds.length ? org?.get(agentIds[0])?.spaceId : undefined);
   if (spaceId) conversation.spaceId = spaceId;
-  const lead = pickLead({ agentIds, createdBy: input.createdBy, explicit: input.lead, org });
+  const lead = pickLead({ agentIds, createdBy: input.createdBy, explicit: input.lead, org,
+    projects: withHuman || people.length ? deps.projects : undefined });
   deps.db.tx(() => {
     convs.insert(conversation);
     if (withHuman) {
