@@ -103,11 +103,22 @@ async function drain(chat: string): Promise<void> {
       const elapsed = Math.max(0, Date.now() - l.createdAt);
       if (!sent && !l.approved && (l.review || elapsed > REVIEW_AFTER_MS)) return;
       l.busy = true;
-      l.approved = false;
       refresh();
-      sent ??= await rpc.call('messages.send', {
-        ...l.params, targetPc: l.deviceId, ...(elapsed >= 1000 ? { waitedMs: elapsed } : {}),
-      });
+      if (!sent) {
+        // Commit manual-only recovery BEFORE sending. A refusal must survive even if every
+        // subsequent storage write fails or the page closes before we see the response.
+        if (!l.memoryOnly && !await saveLine({ ...l, refused: true })) {
+          throw new Error('Could not save send status. Check device storage and try again.');
+        }
+        const waitedMs = Math.max(0, Date.now() - l.createdAt);
+        if (rpc.status.peek() !== 'open' || session.peek()?.kind !== 'device'
+          || systemInfo.peek()?.deviceId !== l.deviceId || current(l.clientId) !== l
+          || (!l.approved && waitedMs > REVIEW_AFTER_MS)) return;
+        l.approved = false;
+        sent = await rpc.call('messages.send', {
+          ...l.params, targetPc: l.deviceId, ...(waitedMs >= 1000 ? { waitedMs } : {}),
+        });
+      }
       if (!await forget(l)) return;
       resolvePending(l.clientId, sent);
       noteSavedKeys(body, sent.body);
@@ -118,9 +129,10 @@ async function drain(chat: string): Promise<void> {
         resolvePending(l.clientId, sent);
         continue;
       }
-      if (!l.busy || connectionFailure(error) || rpc.status.peek() !== 'open') return;
+      if (!l.busy) return;
+      // Only a transport failure can re-enable automatic delivery with the same client id.
+      if (connectionFailure(error) && (l.memoryOnly || await saveLine(l))) return;
       l.refused = true;
-      if (!l.memoryOnly) await saveLine(l);
       updatePending(l.clientId, { state: 'failed', error: error instanceof Error ? error.message : 'Not confirmed' });
       return;
     } finally {
