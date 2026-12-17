@@ -20,6 +20,7 @@ import { clearDraft, draftFor, stageDraftSend, updateDraft, type Draft } from '.
 import { takeDraftSpeech } from './draft-speech.ts';
 import { marksFor } from './draft-marks.ts';
 import { heldKey } from '../../lib/take-store.ts';
+import { held, queueText, retryHeld } from '../outbox.ts';
 import { noteSavedKeys } from '../message-keys.ts';
 import type { ParamsOf } from '../../../shared/api/methods.ts';
 import { addPending, beginRetry, confirmedSend, failPending, removePending, resolvePending } from '../pending-sends.ts';
@@ -61,9 +62,17 @@ export async function sendDraft(send: DraftSend & { clientId?: string }): Promis
   const deviceId = systemInfo.peek()?.deviceId;
   const remote = session.peek()?.kind === 'device';
   const spoken = takeDraftSpeech(conversationId);
-  addPending({ clientId, conversationId, body, attachments, state: 'sending' });
-  const empty = stageDraftSend(conversationId);
   const marks = marksFor(saved.text, saved.marks, body);
+  const textOnly = !attachments.length && !saved.secrets?.length && !spoken.speech && !marks && !send.clientId;
+  const outbox = remote && textOnly;
+  if (remote && ((!deviceId && outbox) || (!textOnly && held.peek().some(l => l.deviceId === deviceId && l.params.conversationId === conversationId)))) {
+    spoken.restore();
+    if (send.clientId) removePending(clientId);
+    toastError(new Error(!deviceId ? 'Wait for the PC to identify itself.' : 'Decide the waiting messages in this chat first.'), 'Not sent');
+    return false;
+  }
+  addPending({ clientId, conversationId, body, attachments, state: 'sending', ...(outbox ? { deviceId } : {}) });
+  const empty = stageDraftSend(conversationId, outbox);
   const params: ParamsOf<'messages.send'> = {
     conversationId, body,
     attachments: attachments.length ? attachments : undefined,
@@ -74,6 +83,9 @@ export async function sendDraft(send: DraftSend & { clientId?: string }): Promis
     ...(spoken.speech ? { speech: spoken.speech } : {}),
     ...(marks ? { marks } : {}),
   };
+  if (outbox && deviceId) return queueText(params, deviceId, () => {
+    if (draft.peek() === empty) clearDraft(conversationId);
+  });
   try {
     const sent = await rpc.call('messages.send', params);
     resolvePending(clientId, sent);
@@ -101,6 +113,7 @@ export async function sendDraft(send: DraftSend & { clientId?: string }): Promis
 
 /** Retries with the original request id. That key deduplicates only on the originating PC. */
 export async function resendPending(clientId: string): Promise<boolean> {
+  if (held.peek().some(l => l.clientId === clientId)) return retryHeld(clientId);
   const retry = beginRetry(clientId);
   if (!retry) return false; // also guards against a second tap during the await
   const { params, deviceId, remote } = retry;

@@ -17,6 +17,8 @@ import type { Signal } from '@preact/signals';
 import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import { findKeys } from '../../../shared/secrets/token-patterns.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
+import { session } from '../../lib/session.ts';
+import { sensitive } from '../outbox-store.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import * as store from '../../lib/store.ts';
 import { shiftMarks } from './draft-marks.ts';
@@ -70,6 +72,11 @@ function persist(conversationId: string): void {
   if (!draft.text) { const next = { ...drafts.value }; delete next[conversationId]; drafts.value = next; }
   secretDrafts.value = { ...secretDrafts.value, [conversationId]: draft.secrets ?? [] };
   if (conversationId.startsWith(LOCAL_PREFIX)) return; // no chat: the drafts table would refuse it
+  if (session.peek()?.kind === 'device' && !draft.attachments.length && !draft.secrets?.length) {
+    // Don't hand offline text to the general RPC backlog, or put credentials in the PC draft store.
+    if (sensitive(draft.text)) return;
+    if (rpc.status.peek() !== 'open') { lost.add(conversationId); return; }
+  }
   void rpc.call('ui.saveDraft', { conversationId, text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) }).then(
     () => { lost.delete(conversationId); },
     (error) => { if (error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open') lost.add(conversationId); },
@@ -119,10 +126,17 @@ export function clearDraft(conversationId: string): void {
   persist(conversationId);
 }
 
-/** Clears the field now, but keeps the saved draft until the send is acknowledged. */
-export function stageDraftSend(conversationId: string): Draft {
+/** On restore, a stale PC snapshot may still hold the text now in the outbox. Never clear a newer local edit. */
+export function discardQueuedDraft(conversationId: string, body: string): void {
+  if (timers.has(conversationId) || !store.loaded.peek()) return;
+  const draft = draftFor(conversationId).peek();
+  if (draft.text.trim() === body && !draft.replyTo && !draft.secrets?.length && !draft.attachments.length) clearDraft(conversationId);
+}
+
+/** Clears the field now. The phone outbox persists its own text, not a second draft. */
+export function stageDraftSend(conversationId: string, localOutbox = false): Draft {
   // Keep ordinary text for recovery without forcing a just-pasted key into the draft store.
-  if (!findKeys(draftFor(conversationId).peek().text).length) flushDraft(conversationId);
+  if (!localOutbox && !findKeys(draftFor(conversationId).peek().text).length) flushDraft(conversationId);
   return emptyDraft(conversationId);
 }
 

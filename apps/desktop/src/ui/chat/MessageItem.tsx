@@ -173,6 +173,9 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt }) {
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
+      {!!message.meta.waitedMs && (
+        <div class="muted outbox-time">Written {fullDate(message.createdAt - message.meta.waitedMs)} · Arrived {fullDate(message.createdAt)}</div>
+      )}
       <Actions message={message} own={human} menu={build} receipt={props.receipt} />
       <ThreadLink message={message} />
       {selecting && <SelectText message={message} onClose={() => setSelecting(false)} />}

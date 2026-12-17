@@ -164,7 +164,12 @@ export function showHandleIn(s: Services, message: Message, value: string, secre
  */
 export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table: HandlerTable, method: M, handler: Handler<M>, scope: ScopeRule): void {
   table.add(method, (params, ctx) => {
-    const o = (params ?? {}) as unknown as { body?: unknown; conversationId?: unknown; id?: unknown; marks?: unknown };
+    const o = (params ?? {}) as unknown as { body?: unknown; conversationId?: unknown; id?: unknown; marks?: unknown; targetPc?: unknown };
+    // Outbox retries belong to one PC. Refuse a changed destination before even saving pasted keys.
+    if (method === 'messages.send' && o.targetPc !== undefined
+      && (ctx.scope.kind !== 'device' || !o.targetPc || o.targetPc !== ctx.extras.system.info().deviceId)) {
+      throw new WorkforceError('conflict', 'This message is waiting for its original PC.');
+    }
     const agents = ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined;
     if (agents || typeof o.body !== 'string' || !findKeys(o.body).length) return handler(params, ctx);
     const edited = method === 'messages.edit' && typeof o.id === 'string' ? ctx.services.chats.message(o.id) : undefined;

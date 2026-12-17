@@ -40,6 +40,7 @@ import { desktopViews, ZoneHeader } from './views.ts';
 import { StatusLine, registerShellNotices } from './StatusLine.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { MobileShell } from './MobileShell.tsx';
+import { OutboxReview } from '../chat/OutboxReview.tsx';
 import { NewChatDialog } from '../chat/NewChatDialog.tsx';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { watchWorkspaceAttention } from '../workspace/attention.ts'; // B-044: the cells' dots, browser.show, where ways in land
@@ -97,6 +98,7 @@ function Overlays() {
     <>
       <CommandPalette />
       <NewChatDialog />
+      <OutboxReview />
       <FeedbackMenu />
       <ConfirmHost />
       <AccessRequestHost />

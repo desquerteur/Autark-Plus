@@ -378,3 +378,10 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .message-keys .text-button:hover { color: var(--text); }
 .message-keys .message-keys-show { min-width: 34px; text-align: left; }
 .message.human .message-keys { justify-content: flex-end; }
+
+/* Phone outbox: use the native dialog scroller; keep the actions on screen at 360px. */
+.outbox-entry { display: grid; min-width: 0; gap: 6px; padding: 12px 0; overflow-wrap: anywhere; }
+.outbox-entry + .outbox-entry { border-top: 1px solid var(--line); }
+.outbox-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.outbox-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.outbox-time { margin-top: 6px; font-size: 12px; overflow-wrap: anywhere; }

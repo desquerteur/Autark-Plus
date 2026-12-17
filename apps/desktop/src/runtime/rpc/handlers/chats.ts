@@ -271,9 +271,11 @@ export function register(table: HandlerTable): void {
   }, CHAT);
   addKeysSaved(table, 'messages.send', (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'model', 'effort', 'pin', 'clientId', 'speech', 'secrets', 'ultra', 'marks']);
+    onlyKeys(o, ['conversationId', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'model', 'effort', 'pin', 'clientId', 'speech', 'secrets', 'ultra', 'marks', 'targetPc', 'waitedMs']);
     const conversationId = id(o, 'conversationId');
     const chat = chatOrThrow(ctx.services, conversationId);
+    const waitedMs = optNum(o, 'waitedMs', { min: 0, max: ctx.services.clock.now() });
+    if (waitedMs !== undefined && (!o.targetPc || !o.clientId)) bad('waitedMs', 'a phone outbox message with a target PC and client id');
     if (ctx.scope.kind === 'owner' && ctx.scope.agentId) return sendAsAgent(ctx, ctx.scope.agentId, conversationId, o); // B-085: an agent's own wf
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);
@@ -299,7 +301,7 @@ export function register(table: HandlerTable): void {
       clientId: optText(o, 'clientId', { max: 100 }), authorId: HUMAN_ID, authorKind: 'human',
       speech: o.speech as SendMessageInput['speech'], // SM8: validated and capped by the chat service (chat/speech-meta.ts)
       marks: o.marks as SendMessageInput['marks'], // B-082: checked against the body there too (cleanMarks)
-      meta: { ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name } } : {}) },
+      meta: { ...(waitedMs ? { waitedMs } : {}), ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name } } : {}) },
     });
     talks?.heard(message);
     // Writing joins the room (chat service); a room an agent hid moves to the main list too (C1).

@@ -44,3 +44,11 @@ test('an input without my record comes back unchanged; header paragraphs inside 
 function renderedLabel(f: ReturnType<typeof setup>, message: Message): string {
   return lineLabel(renderContext(f.services, f.vid.id), message);
 }
+
+test('a queued phone message tells its agent when written and when received without moving its sequence', () => {
+  const f = setup();
+  const msg = f.chats.send({ conversationId: f.chat.id, body: 'Check the plan', authorId: 'human', meta: { waitedMs: 3600000 } });
+  const text = f.context.delta({ agent: f.vid, conversationId: f.chat.id, sinceSeq: 0 }).text;
+  assert.match(text, /written .*?, arrived .*? #1/);
+  assert.equal(msg.meta.waitedMs, 3600000);
+});

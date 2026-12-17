@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
+import { ChatServiceImpl } from '../../../src/runtime/chat/service.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import type { Conversation, Message } from '../../../src/shared/model/chat.ts';
 import type { Schedule } from '../../../src/shared/model/tasks.ts';
@@ -220,4 +221,28 @@ test('chat events reach a phone subscribed to the chat topic', async (t) => {
   await settle();
   assert.equal(f.phone.events('message.created').length, 1);
   assert.ok(f.phone.events('conversation.upserted').length >= 1);
+});
+
+test('phone outbox: one message and one wake after lost acknowledgement, original delay kept, wrong PC refused', async t => {
+  const f = setup();
+  t.after(f.cleanup);
+  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
+  const params = { conversationId: chat.id, body: 'Review the draft', clientId: 'req_queued', targetPc: 'dev_self', waitedMs: 3700000 };
+  const send = (patch: Record<string, unknown> = {}) => f.phone.call<Message>('messages.send', { ...params, ...patch });
+  for (const patch of [{ targetPc: 'dev_other' }, { waitedMs: -1 }, { waitedMs: 0.1 }]) {
+    const res = await f.phone.request('messages.send', { ...params, ...patch });
+    assert.ok(res.error);
+  }
+  assert.equal(f.chats.messages(chat.id, {}).length, 0);
+  const sent = await send();
+  // A new PC-side service on the same DB cannot rely on its predecessor's memory.
+  f.chats.dispose();
+  const restarted = new ChatServiceImpl(f.services, { liveGapMs: 0 });
+  Object.assign(f.services, { chats: restarted });
+  t.after(() => restarted.dispose());
+  const retried = await send({ waitedMs: 3800000 });
+  assert.equal(retried.id, sent.id);
+  assert.equal(retried.meta.waitedMs, 3700000);
+  assert.equal(f.chats.messages(chat.id, {}).length, 1);
+  assert.equal(f.wakeRows().filter(w => w.agent_id === 'ag_ava' && w.reason === 'message').length, 1);
 });

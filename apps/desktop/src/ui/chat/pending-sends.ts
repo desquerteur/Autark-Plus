@@ -13,6 +13,7 @@ export interface PendingSend {
   body: string;
   attachments: readonly Attachment[];
   createdAt: number;
+  deviceId?: string;
   state: 'transcribing' | 'sending' | 'failed';
   preview?: () => string;
   error?: string;
@@ -23,9 +24,9 @@ export const pendingSends = signal<readonly PendingSend[]>([]);
 type Retry = { params: ParamsOf<'messages.send'>; deviceId?: string; remote: boolean };
 const retries = new Map<string, Retry>();
 
-export function addPending(line: Omit<PendingSend, 'createdAt'>): void {
+export function addPending(line: Omit<PendingSend, 'createdAt'> & { createdAt?: number }): void {
   const previous = pendingSends.peek().find((item) => item.clientId === line.clientId);
-  const entry = { ...line, createdAt: previous?.createdAt ?? Date.now() };
+  const entry = { ...line, createdAt: previous?.createdAt ?? line.createdAt ?? Date.now() };
   pendingSends.value = previous
     ? pendingSends.peek().map((item) => item === previous ? entry : item)
     : [...pendingSends.peek(), entry];

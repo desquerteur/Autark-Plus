@@ -119,6 +119,8 @@ export interface MessageMeta {
   effort?: string;
   via?: 'voice' | 'schedule' | 'bridge' | 'mini-app' | 'phone';
   scheduleId?: string;
+  /** Elapsed time in the phone outbox. createdAt stays the PC receipt time. */
+  waitedMs?: number;
   error?: string; // short safe failure text for failed/stopped messages
   status?: StatusLine; // for kind 'status'
   answer?: { blockKey: string; taskId?: string; summary: string; question?: string }; // for kind 'answer'; question: what the block asked (B-076)
@@ -150,6 +152,8 @@ export interface SendMessageInput {
   model?: string;
   effort?: string;
   clientId?: string; // idempotency key from the client (double-send guard)
+  targetPc?: string; // the original PC, checked before any side effect
+  waitedMs?: number; // elapsed, never a phone timestamp
 }
 
 // ------------------------------------------------------------------ spoken messages

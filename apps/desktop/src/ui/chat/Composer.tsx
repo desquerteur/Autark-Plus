@@ -44,6 +44,9 @@ import { SecretAttachments } from './SecretAttachments.tsx';
 import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { draftFor, flushDraft, setReply, updateDraft } from './composer/draft.ts';
+import { session } from '../lib/session.ts';
+import { rpc } from '../lib/rpc.ts';
+import { held } from './outbox.ts';
 import { sendDraft } from './composer/send.ts';
 import { addPending, pendingSends, removePending } from './pending-sends.ts';
 import { joinPieces } from '../lib/take-pieces.ts';
@@ -246,7 +249,10 @@ export function Composer(props: { chat: ConversationSummary }) {
       const way = how === 'now' || how === 'queue' ? how
         : sendMode({ busy: (chat.live?.length ?? chat.working.length) > 0, queued: queueFor(chat.id).peek().items.length, other: how === 'other', preferred: preferredMode() });
       // AF-016: a queued draft goes out later from the queue – its early line (if any) goes in finally, nothing is sent now.
-      if (!sentLevel && way === 'queue') { await queueDraft(chat.id, body, (sent) => mentionsIn(sent, chat)); return; }
+      // AF-016's server queue cannot accept offline drafts or pass an older phone message.
+      const phoneWait = session.peek()?.kind === 'device' && (rpc.status.peek() !== 'open'
+        || held.peek().some(l => l.params.conversationId === chat.id));
+      if (!sentLevel && way === 'queue' && !phoneWait) { await queueDraft(chat.id, body, (sent) => mentionsIn(sent, chat)); return; }
       await dispatch(body, sentLevel ?? draft.value.level);
     } finally {
       if (early && pendingSends.peek().some((line) => line.clientId === early && line.state === 'transcribing')) removePending(early); // nothing went out

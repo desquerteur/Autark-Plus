@@ -174,3 +174,7 @@ screen's look changes.
 Use the existing text-only menu section before Archive on desktop and phone. Show Paused first in the secondary team line, keeping role and report count. A running turn retains its live ring until it finishes; the status line distinguishes that from an idle pause. Reuse the existing pause dot, typography, spacing and theme colors.
 
 A queued chat message gets a quiet status line naming only the paused recipients and the message number. Use the existing status typography and wrapping; no alert, badge, sound or copy of the message text.
+
+## Phone · Waiting messages (#121)
+
+Use the existing own-message bubble, clock and muted 12px status row; place Review and Delete beside the waiting reason. Memory-only text has an explicit loss warning. The sent bubble shows written and arrival times on a wrapping secondary line. For review use one native 500px dialog (viewport minus 32px on narrow screens), scrollable entries with 12px vertical padding, 6px grid spacing, themed dividers and wrapping message text. Show chat and date above each message, secondary Delete and Send buttons 8px apart, Delete all and Send all in the fixed footer. Closing never sends.

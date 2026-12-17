@@ -398,7 +398,10 @@ export function lineLabel(ctx: RenderContext, message: Pick<Message, 'conversati
   const name = authorName(ctx, message);
   const who = message.authorId === HUMAN_ID && name === ctx.humanName && name !== 'CEO' ? `${name} (CEO)` : name;
   const quiet = message.kind !== 'status' && messageLevel(message as Message) === 'silent' ? ' (quiet)' : '';
-  const parts = [`${message.conversationId}${title ? ` "${title}"` : ''}`, ...(author ? [`${who}${quiet}`] : []), `${stampText(message.createdAt, ctx.zone, ctx.now)} #${message.seq}`, ...(tag ? [tag] : [])];
+  const received = stampText(message.createdAt, ctx.zone, ctx.now);
+  const stamp = message.meta?.waitedMs
+    ? `written ${stampText(message.createdAt - message.meta.waitedMs, ctx.zone, ctx.now)}, arrived ${received}` : received;
+  const parts = [`${message.conversationId}${title ? ` "${title}"` : ''}`, ...(author ? [`${who}${quiet}`] : []), `${stamp} #${message.seq}`, ...(tag ? [tag] : [])];
   return `[${parts.join(' · ')}]`;
 }
 
