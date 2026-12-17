@@ -70,7 +70,7 @@ export function recordStart(s: Pick<RuntimeServices, 'db' | 'clock'> & Partial<P
   const kept = kv.get<InstallRecord>(KV, INSTALL_KEY) ?? undefined;
   const install = kept && endedSince(kept, s.host?.app.pid) ? kept : undefined; // the same app process: nothing installed
   const log = install && helperLog(s.paths?.logs);
-  const blocked = blockedByWindows(log);
+  const blocked = blockedByWindows(log, install?.pid);
   const reinstalled = !!install && reinstallRan(install, input.version, s.paths?.logs, log);
   const notice = startNotice({ ...input, reinstalled, previous: kv.get<string>(KV, VERSION_KEY), at: now, ...(install ? { install } : {}), ...(blocked ? { blocked } : {}) });
   if (notice) kv.set(KV, NOTICE_KEY, notice, now);
@@ -117,9 +117,21 @@ export function installReceipt(s: Pick<RuntimeServices, 'db' | 'clock'> & Partia
  */
 export const SMART_APP_CONTROL_EXIT = 1073751882;
 
-/** Whether the helper's last install ended with Windows refusing the setup (its log goes on with "new version started"). */
-export function blockedByWindows(log: string | undefined): boolean {
-  const ended = log?.split(/\r?\n/).filter((line) => line.includes('installer ended')).pop();
+/** A new helper start supersedes every previous exit, even if the latest attempt never ran setup.
+ * Legacy logs without start markers can explain a block, but cannot prove a successful reinstall. */
+function lastInstallerExit(log: string | undefined, pid: number | undefined, allowLegacy: boolean): string | undefined {
+  if (!log) return undefined;
+  const marker = 'helper started; waiting for the app (pid ';
+  const start = log.lastIndexOf(marker);
+  if (start < 0 && !allowLegacy) return undefined;
+  const attempt = start < 0 ? log : log.slice(start);
+  if (start >= 0 && pid !== undefined && !attempt.startsWith(marker + pid + ') to end')) return undefined;
+  return attempt.split(/\r?\n/).filter((line) => line.includes('installer ended')).pop();
+}
+
+/** Whether Windows refused the current setup (its log goes on with "new version started"). */
+export function blockedByWindows(log: string | undefined, pid?: number): boolean {
+  const ended = lastInstallerExit(log, pid, true);
   return Boolean(ended?.includes(`(exit code ${SMART_APP_CONTROL_EXIT})`));
 }
 
@@ -128,11 +140,7 @@ export function blockedByWindows(log: string | undefined): boolean {
  * matching the old app PID when recorded. Never use an earlier exit after a wait, missing file or sibling install. */
 function reinstallRan(record: InstallRecord, version: string, logs: string | undefined, log: string | undefined): boolean {
   if (record.to || version !== record.from || !logs || !log) return false;
-  const start = log.lastIndexOf('helper started; waiting for the app (pid ');
-  if (start < 0) return false;
-  const attempt = log.slice(start);
-  if (record.pid !== undefined && !attempt.startsWith('helper started; waiting for the app (pid ' + record.pid + ') to end')) return false;
-  const ended = attempt.split(/\r?\n/).filter((line) => line.includes('installer ended')).pop();
+  const ended = lastInstallerExit(log, record.pid, false);
   if (!ended?.trimEnd().endsWith('installer ended (exit code 0)')) return false;
   try { return statSync(path.join(logs, HELPER_LOG)).mtimeMs >= record.at; } catch { return false; }
 }

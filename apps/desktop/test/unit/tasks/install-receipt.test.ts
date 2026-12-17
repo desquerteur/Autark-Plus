@@ -125,6 +125,17 @@ function recoverReinstall(log: string | undefined, options: { stale?: boolean; t
   return { notice, note };
 }
 
+test('Smart App Control: a new helper attempt supersedes an old block, but markerless logs retain their last exit', () => {
+  const block = 'installer ended (exit code 1073751882)\r\nnew version started\r\n';
+  const previous = started.replace('4242', '9999') + block;
+  const unfinished = recoverReinstall(previous + started, { to: '0.4.4' });
+  assert.equal(unfinished.notice?.text, 'The update to 0.4.4 did not install · still on 0.4.2');
+  assert.equal(unfinished.notice?.failed, true);
+  assert.match(recoverReinstall(block).notice!.text, /Smart App Control/);
+  assert.match(recoverReinstall(success + started + block).notice!.text, /Smart App Control/);
+  assert.doesNotMatch(recoverReinstall(previous).notice!.text, /Smart App Control/);
+});
+
 test('same-version app.install without a target: both receipts recognize a successful reinstall', () => {
   const { notice, note } = recoverReinstall(success);
   assert.equal(notice?.text, 'Reinstalled 0.4.2 · 3 tasks continued');
