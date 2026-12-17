@@ -154,3 +154,9 @@ screen's look changes.
 - Same shape as the For-you cards (1.5px `--warn` border, `--r-xl`, 5% warn tint): the question first (15px/600, `--text`), then the 12px `--secondary` meta line "owners · N tasks wait on this · since …".
 - The tasks on it are pills (12px, 1px `--line`, fully rounded, ellipsized); hover or the open one takes the `--warn` border. A 2-row answer field (14px, `--line` border, `--surface`) and three buttons: primary "Reply", secondary "Yes, ready", ghost small "Later" (tomorrow 09:00).
 - Cards put off with "Later" rest behind one 12px `--muted` line under the cards. Touch: pills ≥ 32px, buttons ≥ 44px. No new colour, font or image.
+
+## Recent task activity (#53) — TaskHistory.tsx, tasks.css
+- One collapsed text button below the result in Work and the task side pane. Use the existing UI font, a 1px `--line` divider and 8px top padding.
+- Newest first. Each row has 6px vertical padding, a muted 12px date and author, a 2px gap and a 13px `--text` summary. Only linked chat previews are underlined (3px offset); Enter opens the source.
+- Wrap long words inside the available width. Keep a 2px `--focus` outline with 2px offset and 44px minimum touch targets on coarse pointers. No new icons, assets or theme colors.
+- Checklist links open within the current task surface, as the steps list does.

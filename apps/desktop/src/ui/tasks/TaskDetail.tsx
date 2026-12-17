@@ -24,6 +24,7 @@ import { NotesClamp, ProgressBar, StatusGlyph } from './parts.tsx';
 import { StepList } from './StepList.tsx';
 import { ResultView } from './ResultView.tsx';
 import { TitleField } from './TaskFields.tsx';
+import { TaskHistory } from './TaskHistory.tsx';
 import { TaskPlan } from './TaskPlan.tsx';
 import { useTask } from './task-cache.ts';
 import { canOpenChat, openTaskInChat, selectTask } from './jump.ts';
@@ -76,7 +77,7 @@ export function TaskDetail(props: { taskId: string; onClose: () => void; onOpen?
             </span>
           </div>
           <NotesClamp text={task.notes} />
-          <TaskPlan task={task} />
+          <TaskPlan task={task} onOpen={open} />
           {task.widget && ownerOf(task).kind === 'human' && !isFinished(task.status) && (
             <div class="task-detail-widget">
               <AskBlock block={task.widget} target={askTargetOf(task)} bare authorId={task.createdBy} />
@@ -94,6 +95,7 @@ export function TaskDetail(props: { taskId: string; onClose: () => void; onOpen?
             </section>
           )}
           <ResultView task={task} />
+          <TaskHistory task={task} />
         </div>
       </div>
     </aside>

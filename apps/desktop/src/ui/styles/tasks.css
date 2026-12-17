@@ -308,3 +308,13 @@
 .task-plan-link:hover:not(:disabled) { color: var(--secondary); border-color: var(--secondary); }
 .task-plan-link:disabled { cursor: default; opacity: 0.6; }
 @media (pointer: coarse) { .task-plan-link { min-height: 32px; margin-top: 6px; } }
+
+/* #53: recent changes and linked messages in a task, including the narrow side pane. */
+.task-history { border-top: 1px solid var(--line); padding-top: 8px; }
+.task-history :is(p, ol) { margin: 4px 0 0; padding: 0; font-size: 12px; }
+.task-history li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 6px 0; overflow-wrap: anywhere; }
+.task-history li > :last-child { font-size: 13px; color: var(--text); }
+.task-history .text-button { padding: 4px 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.task-history li .text-button { text-decoration: underline; text-underline-offset: 3px; }
+.task-history .text-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (pointer: coarse) { .task-history .text-button { min-height: 44px; } }

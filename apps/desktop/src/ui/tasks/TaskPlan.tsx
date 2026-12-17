@@ -13,7 +13,6 @@ import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import { planProgress, readChecklist, writePlan } from '../../shared/model/task-plan.ts';
 import { agentName } from '../lib/store.ts';
 import { updateTask } from './TaskFields.tsx';
-import { selectTask } from './jump.ts';
 
 export function PlanSummary(props: { task: Pick<Task, 'ledger'> }) {
   const { done, total, next } = planProgress(props.task.ledger.plan);
@@ -23,7 +22,7 @@ export function PlanSummary(props: { task: Pick<Task, 'ledger'> }) {
 
 const STATE: Record<string, string> = { open: 'open', working: 'working', waiting: 'waiting', done: 'done', dropped: 'dropped' };
 
-export function TaskPlan(props: { task: TaskView }) {
+export function TaskPlan(props: { task: TaskView; onOpen: (id: string) => void }) {
   const { task } = props;
   const [busy, setBusy] = useState(false);
   const plan = readChecklist(task.ledger);
@@ -58,7 +57,7 @@ export function TaskPlan(props: { task: TaskView }) {
               </label>
               {item.taskId ? (
                 <button type="button" class="task-plan-link" title="Open its task" disabled={!linked}
-                  onClick={() => { if (linked) selectTask(linked.id); }}>
+                  onClick={() => { if (linked) props.onOpen(linked.id); }}>
                   {item.owner ? agentName(item.owner) : linked ? agentName(linked.assigneeId ?? 'human') : 'Handed over'}
                   {linked ? ` · ${STATE[linked.status] ?? linked.status}` : ''}
                 </button>

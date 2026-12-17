@@ -74,6 +74,19 @@ test('Work: one bundled card for one question, one answer for all; linked plan p
   const lines = (await rpc.call('messages.list', { conversationId: chat.id })).filter(m => m.authorKind === 'human' && m.body === 'Yes, use v3.');
   assert.equal(lines.length, 2, "the person's words in the task's chat, once per task");
 
+  // The same reply was posted on two tasks. Only the flyer's own copy is in its history.
+  await page.evaluate(id => { location.hash = '#/tasks?task=' + id; }, flyer.id);
+  const history = page.locator('.tasks-detail .task-history');
+  const show = history.getByRole('button', { name: 'Show recent activity' });
+  await show.focus();
+  await show.press('Enter');
+  const answer = history.getByRole('button', { name: 'Yes, use v3.', exact: true });
+  await answer.waitFor();
+  assert.equal(await answer.count(), 1);
+  assert.ok(await history.evaluate(el => el.scrollWidth <= el.clientWidth), 'activity fits the phone');
+  await history.getByRole('button', { name: 'Hide recent activity' }).click();
+  await answer.waitFor({ state: 'detached' });
+
   // A plan point handed over: its pill in the detail names the owner and the task state, opens it, ticks with it.
   const holder = await rpc.call('tasks.create', { title: 'Ship the release', to: agent.id, plan: ['Write notes', 'Build installer'] });
   await rpc.call('tasks.handOverItem', { id: holder.id, itemId: 'p2', to: 'human' });
