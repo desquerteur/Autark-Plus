@@ -64,6 +64,8 @@ export class DeliveryRouter {
   private readonly maxResponders: number;
   /** Decisions in flight per `<chat>\0<lead>`: the provisional wake stays until the last one returned. */
   private readonly deciding = new Map<string, number>();
+  // A waiter may also be mentioned or picked. Announce its queue only once for this line.
+  private readonly pauseReceipts = new WeakMap<Message, Set<string>>();
 
   constructor(deps: DeliveryDeps, options: RouteOptions = {}) {
     this.s = deps;
@@ -174,6 +176,7 @@ export class DeliveryRouter {
     }
     markAddressed(this.s, message, running);
     for (const agentId of running) this.urge(agentId, message.conversationId);
+    this.notePaused(message, running);
     return running;
   }
 
@@ -219,11 +222,37 @@ export class DeliveryRouter {
     if (options.dueAt === undefined) markAddressed(this.s, message, agentIds);
     // A provisional wake never interrupts; external authors do only when trusted (else never important); a steered agent was asked already.
     if (options.dueAt !== undefined) return;
+    this.notePaused(message, agentIds);
     if (!options.urgent) {
       if (!message.silent || options.fold) for (const agentId of agentIds) this.fold(agentId, message.conversationId); // B-080: every un-quiet line that wakes an agent, a colleague's too; an @mention always
       return;
     }
     for (const agentId of agentIds) if (!options.steered?.includes(agentId)) this.urge(agentId, message.conversationId);
+  }
+
+  /** A quiet receipt for a real queue, never a provisional pick or a second message wake. */
+  private notePaused(message: Message, agentIds: string[]): void {
+    if (!agentIds.length || !this.s.org || message.authorKind === 'external') return;
+    try {
+      const shown = this.pauseReceipts.get(message) ?? new Set<string>();
+      const paused = [];
+      for (const id of agentIds) {
+        if (shown.has(id)) continue;
+        const agent = this.s.org.get(id);
+        if (!agent || agent.status !== 'paused' || agent.archivedAt) continue;
+        paused.push(agent);
+        shown.add(id);
+      }
+      if (!paused.length) return;
+      this.pauseReceipts.set(message, shown);
+      const names = nameList(paused.map(agent => agent.name));
+      const text = `${names} ${paused.length === 1 ? 'was' : 'were'} paused. Message #${message.seq} queued until Resume.`;
+      this.s.chats.status(message.conversationId, {
+        type: 'note', text, details: { messageId: message.id, pausedAgentIds: paused.map(agent => agent.id) },
+      });
+    } catch (error) {
+      this.s.log?.warn('pause receipt not shown', { messageId: message.id, error: String(error) });
+    }
   }
 
   /** The person's normal message reaches the agent's running turn in this chat at its next step (dispatcher.steer). */

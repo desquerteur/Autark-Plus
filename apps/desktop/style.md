@@ -172,3 +172,5 @@ screen's look changes.
 ## Team · Pause and Resume (#123)
 
 Use the existing text-only menu section before Archive on desktop and phone. Show Paused first in the secondary team line, keeping role and report count. A running turn retains its live ring until it finishes; the status line distinguishes that from an idle pause. Reuse the existing pause dot, typography, spacing and theme colors.
+
+A queued chat message gets a quiet status line naming only the paused recipients and the message number. Use the existing status typography and wrapping; no alert, badge, sound or copy of the message text.

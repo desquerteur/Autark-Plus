@@ -108,3 +108,75 @@ test('Pause mid-turn holds normal and important messages even on a steerable eng
     assert.equal(openWakes(h.db).length, 0);
   } finally { await h.dispatcher.stop(); }
 });
+
+for (const kind of ['reminder', 'routine'] as const) {
+  test(`Pause holds three ${kind} occurrences for exactly one turn on Resume`, async () => {
+    const h = setup();
+    const ownerId = 'ag_tom';
+    h.org.add(agent(ownerId, 'Tom', { status: 'paused' }));
+    h.dispatcher.start();
+    try {
+      const everyMs = 30 * 60_000;
+      const schedule = h.scheduler.create({
+        ownerId, kind, title: 'Review', spec: { everyMs, tz: 'UTC' },
+        payload: kind === 'routine' ? { taskTemplate: { title: 'Review' } } : { note: 'Review' },
+      });
+      for (let i = 0; i < 3; i++) {
+        h.clock.set(schedule.nextAt! + i * everyMs);
+        h.scheduler.tick('timer');
+        h.ownership.pass();
+        await flush();
+        assert.equal(h.executor.calls.length, 0);
+      }
+      assert.ok(openWakes(h.db).length);
+      const tasks = h.tasks.list({ assigneeId: ownerId });
+      assert.equal(tasks.length, kind === 'routine' ? 1 : 0);
+      h.org.setStatus(ownerId, 'idle');
+      await flush();
+      assert.equal(h.executor.calls.length, 1);
+      assert.equal(h.executor.last().request.taskId, tasks[0]?.id);
+      h.executor.last().finish();
+      await flush();
+      h.scheduler.tick('power');
+      await flush();
+      assert.equal(h.executor.calls.length, 1);
+      assert.equal(openWakes(h.db).length, 0);
+    } finally { await h.dispatcher.stop(); }
+  });
+}
+
+test('the sender sees a quiet queue receipt only for the paused addressee, not every paused group member', async () => {
+  const h = setup();
+  h.org.add(agent('ag_tom', 'Tom', { status: 'paused' }));
+  h.org.add(agent('ag_ada', 'Ada'));
+  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_ada'], createdBy: 'human' });
+  const receipts = () => h.chats.messages(chat.id, {}).filter(m => m.meta.status?.details?.pausedAgentIds);
+  h.chats.send({ conversationId: chat.id, body: 'for Ada', authorId: 'human', mentions: ['ag_ada'] });
+  await flush();
+  assert.equal(receipts().length, 0);
+  const line = h.chats.send({ conversationId: chat.id, body: 'for Tom', authorId: 'human', mentions: ['ag_tom'] });
+  await flush();
+  assert.equal(receipts().length, 1);
+  const [receipt] = receipts();
+  assert.equal(receipt.kind, 'status');
+  assert.equal(receipt.silent, true);
+  assert.match(receipt.body, /Tom.*paused.*queued/i);
+  assert.equal(receipt.meta.status?.details?.messageId, line.id);
+  assert.doesNotMatch(receipt.body, /for Tom/);
+  h.org.setStatus('ag_tom', 'idle');
+  h.chats.send({ conversationId: chat.id, body: 'again', authorId: 'human', mentions: ['ag_tom'] });
+  await flush();
+  assert.equal(receipts().length, 1);
+});
+
+test('a direct message to a paused agent gets one receipt and no extra wake', async () => {
+  const h = setup();
+  h.org.add(agent('ag_tom', 'Tom', { status: 'paused' }));
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  h.chats.send({ conversationId: chat.id, body: 'hello', authorId: 'human', priority: 'important' });
+  await flush();
+  const receipts = h.chats.messages(chat.id, {}).filter(m => m.meta.status?.details?.pausedAgentIds);
+  assert.equal(receipts.length, 1);
+  assert.deepEqual(receipts[0].meta.status?.details?.pausedAgentIds, ['ag_tom']);
+  assert.equal(openWakes(h.db).length, 1);
+});
