@@ -53,7 +53,7 @@ import { takeTurnRead } from '../chat/turn-reads.ts';
 import { awaitsAnswer, journalAnswer } from './publishing.ts';
 import { addressedSeqs } from '../chat/addressed.ts';
 import { chatBlocks, todos, type ChatOutbox } from './chat-out.ts';
-import { answeredAlready, MIMICKED_NOTE, onlyCallRecords } from './net-repeat.ts';
+import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
 import { isOutage } from './outages.ts';
 import { outageLine, pausedLine } from './outage-line.ts';
 import { noteChatOutage } from './redelivery.ts';
@@ -171,11 +171,15 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const mimicked = onlyCallRecords(rest); // BEFUND §3: a turn that "called" a tool by writing its record ran nothing
     const cursor = Math.max(turn.lastSeq, request.control.steeredSeq);
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
+    let missed: string | undefined;
     services.db.tx(() => {
       // A call's answer is spoken: the text outside blocks and the blocks to the call's chat (its outbox left those out).
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
       const person = call || out?.addressed ? undefined : personChat(services, plan, request, cursor);
+      // #113: check before advancing read cursors. No extra wake or automatic repost.
+      if (person && !plan.split && !plan.fold && !plan.callId && !answer.trim() && !files.length
+        && !saidThisRun(services, { runId: request.runId, agentId, chatId: person })) missed = person;
       // 17.11.2026 (agents/net-repeat.ts): not into a chat this run already answered (wf send), never a rest of replayed-call records
       const net = person && !mimicked && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: rest }) ? person : undefined;
       if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked });
@@ -199,10 +203,13 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
       if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
     });
-    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : [])]);
+    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : []), ...(missed ? [silentNote(missed)] : [])]);
   } else {
     // 30.11.2026 (upstream 238339ba): a summary the running turn could not be told about is told on the next one.
-    if (out?.untold.length) saveRepairNotes(services, agentId, thread, out.untold);
+    if (out) {
+      out.cut();
+      saveRepairNotes(services, agentId, thread, [...out.notes, ...out.untold]);
+    }
     const partial = chatBlocks(attempt.streamed, { final: true }).rest;
     answer = attempt.streamed;
     const files = result.files ?? [];
