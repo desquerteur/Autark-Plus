@@ -44,9 +44,6 @@ import { SecretAttachments } from './SecretAttachments.tsx';
 import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { draftFor, flushDraft, setReply, updateDraft } from './composer/draft.ts';
-import { session } from '../lib/session.ts';
-import { rpc } from '../lib/rpc.ts';
-import { held } from './outbox.ts';
 import { sendDraft } from './composer/send.ts';
 import { addPending, pendingSends, removePending } from './pending-sends.ts';
 import { joinPieces } from '../lib/take-pieces.ts';
@@ -76,7 +73,7 @@ import { MarkLayer } from './composer/MarkLayer.tsx';
 import { MarkMenu } from './composer/MarkMenu.tsx';
 import { escapeStops, stopChat, useChatStop } from './composer/stop.ts';
 import type { SendWhileWorking } from '../../shared/model/prompt-queue.ts';
-import { preferredMode, queueDraft, queueFor, sendMode, setPreferredMode } from './composer/queue.ts';
+import { dispatchDraft, preferredMode, queueFor, sendMode, setPreferredMode } from './composer/queue.ts';
 import { QueueList } from './composer/QueueList.tsx';
 import { SendSplit } from './composer/SendSplit.tsx';
 import { AccessModeCell } from './composer/AccessModeCell.tsx'; // AF-013
@@ -233,6 +230,8 @@ export function Composer(props: { chat: ConversationSummary }) {
       if (isDictating && !(await dictateIntoDraft())) return;
       const body = draft.value.text;
       if (!body.trim() && !draft.value.attachments.length && !draft.value.secrets?.length) return;
+      const deliver = (text: string, level: MessageLevel, mode: SendWhileWorking) =>
+        dispatchDraft(mode, chat.id, text, level, sent => mentionsIn(sent, chat), () => dispatch(text, level));
       const slash = sentLevel ? null : parseSlash(body);
       if (slash) {
         let sent = false;
@@ -241,7 +240,7 @@ export function Composer(props: { chat: ConversationSummary }) {
           chat,
           openModelMenu: () => setModelSignal(Date.now()),
           setLevel: (next) => updateDraft(chat.id, { level: next }),
-          send: (rest, options) => { sent = true; return dispatch(rest, options?.level ?? draft.peek().level); },
+          send: (rest, options) => { sent = true; return deliver(rest, options?.level ?? draft.peek().level, how === 'queue' ? 'queue' : 'now'); },
         });
         if (clear && !sent && draft.peek().text === originalText) updateDraft(chat.id, { text: '' });
         return;
@@ -249,11 +248,7 @@ export function Composer(props: { chat: ConversationSummary }) {
       const way = how === 'now' || how === 'queue' ? how
         : sendMode({ busy: (chat.live?.length ?? chat.working.length) > 0, queued: queueFor(chat.id).peek().items.length, other: how === 'other', preferred: preferredMode() });
       // AF-016: a queued draft goes out later from the queue – its early line (if any) goes in finally, nothing is sent now.
-      // AF-016's server queue cannot accept offline drafts or pass an older phone message.
-      const phoneWait = session.peek()?.kind === 'device' && (rpc.status.peek() !== 'open'
-        || held.peek().some(l => l.params.conversationId === chat.id));
-      if (!sentLevel && way === 'queue' && !phoneWait) { await queueDraft(chat.id, body, (sent) => mentionsIn(sent, chat)); return; }
-      await dispatch(body, sentLevel ?? draft.value.level);
+      await deliver(body, sentLevel ?? draft.value.level, sentLevel ? 'now' : way);
     } finally {
       if (early && pendingSends.peek().some((line) => line.clientId === early && line.state === 'transcribing')) removePending(early); // nothing went out
       releasePreparation();

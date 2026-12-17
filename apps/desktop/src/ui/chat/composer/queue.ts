@@ -11,7 +11,11 @@ import { emptyQueue, type PromptQueue, type QueuePause, type SendWhileWorking } 
 import '../../../shared/api/methods-prompt-queue.ts'; // the queue.* method shapes (module augmentation)
 import { rpc } from '../../lib/rpc.ts';
 import { toastError } from '../../lib/toasts.ts';
-import { preferences, updatePreferences } from '../../lib/store.ts';
+import type { MessageLevel } from '../../../shared/model/chat.ts';
+import { session } from '../../lib/session.ts';
+import { held } from '../outbox.ts';
+import { pendingSends } from '../pending-sends.ts';
+import { preferences, systemInfo, updatePreferences } from '../../lib/store.ts';
 import { clearDraft, draftFor, updateDraft } from './draft.ts';
 import { takeDraftSpeech } from './draft-speech.ts';
 
@@ -49,8 +53,29 @@ export function setPreferredMode(whileWorking: SendWhileWorking): Promise<void> 
   return updatePreferences({ whileWorking }).catch((error) => toastError(error, 'Could not save the setting'));
 }
 
+// AF-016: Queue is a different action, not permission to send directly after reconnect.
+export function dispatchDraft(
+  mode: SendWhileWorking, conversationId: string, body: string, level: MessageLevel,
+  mentions: (body: string) => string[], sendNow: () => Promise<boolean>,
+): Promise<boolean> {
+  if (mode === 'now') return sendNow();
+  if (session.peek()?.kind === 'device') {
+    const pc = systemInfo.peek()?.deviceId;
+    const offline = !pc || rpc.status.peek() !== 'open';
+    // A just-tapped line may still be committing to the phone's outbox.
+    const waiting = held.peek().some(l => l.deviceId === pc && l.params.conversationId === conversationId)
+      || pendingSends.peek().some(l => l.deviceId === pc && l.conversationId === conversationId);
+    if (offline || waiting) {
+      const why = offline ? 'Reconnect to the PC first.' : 'Wait for the earlier messages in this chat first.';
+      toastError(new Error(why + ' Your draft is still here.'), 'Not added to the queue');
+      return Promise.resolve(false);
+    }
+  }
+  return queueDraft(conversationId, body, mentions, level);
+}
+
 /** Lines the whole draft up (text or `body`); false when it failed (the draft is back, a notice says why). */
-export async function queueDraft(conversationId: string, body: string, mentions: (body: string) => string[]): Promise<boolean> {
+export async function queueDraft(conversationId: string, body: string, mentions: (body: string) => string[], level?: MessageLevel): Promise<boolean> {
   const saved = draftFor(conversationId).peek();
   const spoken = takeDraftSpeech(conversationId);
   clearDraft(conversationId);
@@ -59,7 +84,7 @@ export async function queueDraft(conversationId: string, body: string, mentions:
     queueFor(conversationId).value = await rpc.call('queue.add', {
       conversationId, body: text,
       ...(saved.attachments.length ? { attachments: saved.attachments } : {}), ...(saved.secrets?.length ? { secrets: saved.secrets } : {}),
-      mentions: mentions(text), ...(saved.level === 'important' ? { priority: 'important' as const } : {}), ...(saved.level === 'silent' ? { silent: true } : {}),
+      mentions: mentions(text), ...((level ?? saved.level) === 'important' ? { priority: 'important' as const } : {}), ...((level ?? saved.level) === 'silent' ? { silent: true } : {}),
       ...(saved.replyTo ? { replyTo: saved.replyTo } : {}), // B-083: no Ultra any more (the agent splits itself)
     });
     return true;
