@@ -19,6 +19,8 @@ import { handedOff } from '../lib/day-store.ts';
 import { todos } from '../lib/store.ts';
 import { Button, Icon, Popover } from '../lib/ui.tsx';
 import { useTask } from '../tasks/task-cache.ts';
+import { can } from '../lib/session.ts';
+import { openTaskDetail } from '../tasks/jump.ts';
 import { checkAnswer } from '../tasks/todo-actions.ts';
 import { checkTodo, moveBlock, unplanBlock } from './day-actions.ts';
 import { HOUR_PX, SNAP_MIN, clockOf, movedBy, movedTo } from './day-grid.ts';
@@ -137,6 +139,7 @@ function blockMenu(input: { event: CalendarEvent; task: TaskView | undefined; ti
   return [{ items: [
     ...(!done && task && checkAnswer(task) ? [{ label: 'Done', onSelect: () => void checkTodo(task) }] : []),
     ...(input.mayMove ? [{ label: 'Move to…', onSelect: input.onMove }] : []),
+    ...(task && can('tasks.get') ? [{ label: 'Open task', onSelect: () => openTaskDetail(task.id) }] : []),
     ...(listed ? [{ label: 'Show in list', onSelect: () => revealTodo(task.id) }] : []),
     ...(removable ? [{ label: 'Remove from calendar', danger: true, onSelect: () => void remove() }] : []),
   ] }];

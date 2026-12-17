@@ -164,3 +164,7 @@ screen's look changes.
 ## Run again (#53) — RunAgain.tsx
 - Use the standard secondary button below a finished task’s result, above Recent activity. Keep 16px below it and at least 44px height for touch.
 - Use the existing confirmation dialog with its Cancel action first, danger action “Start new task” second. Show the risk of repeated external actions, owner and brief as text. Preserve line breaks and wrap long words inside the dialog. No custom colors or icons.
+
+## Calendar and task actions (#53)
+- Empty slot: the existing small list-checks icon button next to dictation opens the standard single-choice dialog. The accessible name is “Place an existing to-do”. No extra control while typing or recording.
+- Use the existing slot row gap (4px), wrap on narrow week columns. Show the selected date, local time range and zone before “Place here”. The block menu’s “Open task” action uses the existing text menu.

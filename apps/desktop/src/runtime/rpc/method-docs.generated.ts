@@ -67,7 +67,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "browser.subscribe": {"params":"{ agentId: string }","note":"Starts this connection's live view of an agent's browser: state and frames on topic browser:<agentId>."},
   "browser.takeover": {"params":"BrowserTakeoverRequest & { agentId: string }","note":"Take the agent's browser over (its browser steps answer that; `url` opens it when closed) or hand it back (wakes the agent)."},
   "browser.unsubscribe": {"params":"{ agentId: string }"},
-  "calendar.add": {"params":"{ text: string; startAt: number; endAt?: number; kind?: 'auto' | 'todo' | 'event'; clientId?: string }","note":"'todo': a click into a free slot – 'auto' lets the text decide; a to-do creates the person's own to-do and its block."},
+  "calendar.add": {"params":"{ text: string; startAt: number; endAt?: number; kind?: 'auto' | 'todo' | 'event'; clientId?: string } | { taskId: string; rev: number; startAt: number; endAt: number }","note":"'todo': a click into a free slot – 'auto' lets the text decide; taskId places an existing to-do without creating another or moving an existing block."},
   "calendar.addIcs": {"params":"{ url: string; label?: string; room?: string }","note":"Owner: a read-only calendar by its ICS address (stored in the vault, bound to its host); `room` (a room's name or room:… id): it belongs to that room."},
   "calendar.connectGoogle": {"params":"{ clientId?: string }","note":"Owner: starts the Google consent in the system browser (loopback + PKCE); the source appears once it completes."},
   "calendar.google": {"params":"void","note":"Owner: Google configured / connected; `waiting` while the consent is open, `error` the last connect failure."},

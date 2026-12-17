@@ -12,6 +12,7 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-calendar.ts'; // the method shapes (module augmentation)
+import { isFinished } from '../../../shared/model/tasks.ts';
 import { CALENDAR_ADD_KINDS } from '../../../shared/model/calendar.ts';
 import '../../contracts/calendar.ts';
 import type { CalendarService, CalendarSources } from '../../contracts/calendar.ts';
@@ -80,6 +81,27 @@ export function register(table: HandlerTable): void {
 
   table.add('calendar.add', (params, ctx) => {
     const o = input(params);
+    if ('taskId' in o) {
+      onlyKeys(o, ['taskId', 'rev', 'startAt', 'endAt']);
+      const task = ctx.services.tasks.get(id(o, 'taskId'));
+      if (!task || task.assigneeKind !== 'human' || (task.assigneeId && task.assigneeId !== HUMAN_ID)) {
+        throw new WorkforceError('not_found', 'To-do not found.');
+      }
+      if (task.rev !== num(o, 'rev', { min: 0 }) || isFinished(task.status)) {
+        throw new WorkforceError('conflict', 'This to-do changed. Check it before placing it.');
+      }
+      const startAt = num(o, 'startAt', { min: 0 });
+      const endAt = endAfter(o, 'endAt', startAt, true)!;
+      const calendar = calendarOf(ctx);
+      // The visible week is not the whole calendar. Never move a block the person did not see.
+      const current = calendar.blocksFor([task.id]).get(task.id);
+      if (current) {
+        if (current.ownerId === HUMAN_ID && current.state === 'planned' && current.setBy === 'person'
+          && current.startAt === startAt && current.endAt === endAt) return { event: current };
+        throw new WorkforceError('conflict', 'This to-do already has a calendar entry. Move it from there.');
+      }
+      return { event: calendar.upsertBlock(task.id, startAt, endAt, 'person') };
+    }
     onlyKeys(o, ['text', 'startAt', 'endAt', 'kind', 'clientId']);
     const startAt = num(o, 'startAt', { min: 0 });
     return calendarOf(ctx).add({

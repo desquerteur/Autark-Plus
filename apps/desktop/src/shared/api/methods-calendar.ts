@@ -14,8 +14,8 @@ declare module '../api/methods.ts' {
     /** 'todo': the owner's rows overlapping [from, to) (at most 62 days), the agents' runs, the zone and stale sources;
      *  with `agentId` only that agent's runs (no rows), capped for it alone (the agent page's Day). */
     'calendar.list': { params: { from: number; to: number; agentId?: string }; result: CalendarList };
-    /** 'todo': a click into a free slot – 'auto' lets the text decide; a to-do creates the person's own to-do and its block. */
-    'calendar.add': { params: { text: string; startAt: number; endAt?: number; kind?: 'auto' | 'todo' | 'event'; clientId?: string }; result: { event: CalendarEvent; task?: TaskView } };
+    /** 'todo': a click into a free slot – 'auto' lets the text decide; taskId places an existing to-do without creating another or moving an existing block. */
+    'calendar.add': { params: { text: string; startAt: number; endAt?: number; kind?: 'auto' | 'todo' | 'event'; clientId?: string } | { taskId: string; rev: number; startAt: number; endAt: number }; result: { event: CalendarEvent; task?: TaskView } };
     /** 'todo': moves a row made on `rev` ('conflict' when it changed since); it becomes the person's (setBy 'person': pinned). */
     'calendar.move': { params: { id: string; startAt: number; endAt: number; rev: number }; result: CalendarEvent };
     /** 'todo': removes a row (a to-do block only; its to-do stays). */

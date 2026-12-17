@@ -161,8 +161,8 @@ button.day-handed-title:hover { text-decoration: underline; text-underline-offse
   position: absolute; left: 0; right: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; z-index: 5;
   border: 1px solid var(--focus); border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--shadow-popover);
 }
-.day-slot-row { display: flex; align-items: center; gap: 4px; }
-.day-slot-input { flex: 1 1 auto; min-width: 0; padding: 2px 0; border: 0; outline: none; background: transparent; color: var(--text); font-size: 13px; }
+.day-slot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.day-slot-input { flex: 1 1 56px; min-width: 0; padding: 2px 0; border: 0; outline: none; background: transparent; color: var(--text); font-size: 13px; }
 .day-slot .day-slot-time { font-size: 11px; }
 .mobile-shell .day-slot-input { font-size: 16px; }
 

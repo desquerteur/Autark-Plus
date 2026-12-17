@@ -99,6 +99,18 @@ export async function addToSlot(text: string, startAt: number, endAt: number): P
   }
 }
 
+// #53: use the same calendar write and live window as a new slot, but no new task.
+export async function placeInSlot(task: TaskView, startAt: number, endAt: number): Promise<boolean> {
+  try {
+    const { event } = await rpc.call('calendar.add', { taskId: task.id, rev: task.rev, startAt, endAt });
+    showEvent(event);
+    return true;
+  } catch (error) {
+    toastError(error, 'Could not place the to-do');
+    return false;
+  }
+}
+
 /** Moves a block (it becomes the person's: the planner leaves it there). */
 export async function moveBlock(event: CalendarEvent, startAt: number, endAt: number): Promise<boolean> {
   showEvent({ ...event, startAt, endAt }); // where it was dropped, until the answer

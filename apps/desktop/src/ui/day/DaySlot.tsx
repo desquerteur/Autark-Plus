@@ -1,12 +1,17 @@
 // Picking a time in My day's calendar (B-041 §4.1 – "auf einen bestimmten Zeitraum klicken und dort direkt
 // reindiktieren"): click a free time or drag over it (a pointer), or with the keyboard step through the hours
 // (one tab stop; ↑ ↓ Home End move, Enter picks the hour) – then type or dictate into the inline field, which
-// adds exactly that range (calendar.add 'auto'). The day grid and every column of the week use it.
+// adds that range (calendar.add 'auto'). An empty slot can also take an existing open to-do (#53).
+// The day grid and every column of the week use it.
 // Owns: the selection, the hour stops and the slot field. Never: loads the calendar window or polls.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { IconButton, Spinner } from '../lib/ui.tsx';
-import { addToSlot } from './day-actions.ts';
+import { choose } from '../lib/dialog.tsx';
+import { can } from '../lib/session.ts';
+import { slotOf } from '../lib/day-store.ts';
+import { todos } from '../lib/store.ts';
+import { addToSlot, placeInSlot } from './day-actions.ts';
 import { DAY_MINUTES, HOUR_PX, atMinute, clickSpan, selection } from './day-grid.ts';
 import type { Span } from './day-grid.ts';
 import { joinSaid } from './day-format.ts';
@@ -32,6 +37,23 @@ export function SlotField(props: { date: string; tz: string; span: Span; onClose
     setBusy(false);
     if (ok) props.onClose(); else setText(value);
   };
+  const available = !text.trim() && !mic.active && can('calendar.add')
+    ? todos.value.filter(task => task.status === 'open' && task.assigneeKind === 'human' && (!task.assigneeId || task.assigneeId === 'human') && !slotOf.value.has(task.id))
+    : [];
+  const place = async () => {
+    if (busy || !available.length) return;
+    setBusy(true);
+    try {
+      const selected = await choose({
+        title: 'Place an existing to-do',
+        body: props.date + ' · ' + minuteText(span.start) + '–' + minuteText(span.end) + ' · ' + props.tz + '. Due dates stay unchanged.',
+        choices: available.map(task => ({ value: task.id, label: task.title, hint: task.conversationTitle || task.notes.slice(0, 80) })),
+        value: available[0].id, confirmLabel: 'Place here',
+      });
+      const task = available.find(item => item.id === selected);
+      if (task && await placeInSlot(task, atMinute(props.date, span.start, props.tz), atMinute(props.date, span.end, props.tz))) props.onClose();
+    } finally { setBusy(false); }
+  };
   const top = (span.start / 60) * HOUR_PX;
   const height = Math.max(((span.end - span.start) / 60) * HOUR_PX, 40);
   return (
@@ -43,6 +65,7 @@ export function SlotField(props: { date: string; tz: string; span: Span; onClose
           placeholder={mic.active ? 'Listening…' : 'What happens then?'} aria-label={`Add at ${minuteText(span.start)}`}
           onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (mic.active) mic.cancel(); props.onClose(); } }} />
+        {!busy && available.length > 0 && <IconButton icon="list-checks" size="small" label="Place an existing to-do" onClick={() => void place()} />}
         {busy ? <Spinner size={14} />
           : mic.available && <IconButton icon={mic.active ? 'stop' : 'microphone'} size="small" label={mic.active ? 'Stop dictation' : 'Dictate'} pressed={mic.active} onClick={() => void mic.toggle()} />}
       </span>

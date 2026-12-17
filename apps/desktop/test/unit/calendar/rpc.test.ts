@@ -123,3 +123,39 @@ test("events: calendar rows and the briefing travel on 'tasks' to devices holdin
   assert.ok(!mayReceive({ ...device(FULL), secure: false } as ClientScope, 'system', 'calendar.sources', { ownerId: 'human' }));
   assert.ok(!mayReceive(device(['todo', 'chat']), 'system', 'calendar.sources', { ownerId: 'human' }));
 });
+
+test('placing an existing to-do pins its own block once; stale placement cannot silently move it', async t => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(() => { stopCalendar(f.services); f.cleanup(); });
+  createCalendar(f.services);
+  const phone = new TestClient(f.server, device(['todo']));
+  const todo = f.tasks.create({ title: 'Review', createdBy: 'human', private: true, dueAt: f.clock.now() + 7200_000 });
+  const startAt = f.clock.now() + 3600_000;
+  const input = { taskId: todo.id, rev: todo.rev, startAt, endAt: startAt + 1800_000 };
+  const place = () => phone.call<{ event: CalendarEvent }>('calendar.add', input);
+  assert.equal((await phone.request('calendar.add', { ...input, rev: todo.rev + 1 })).error?.code, 'conflict');
+  const { event } = await place();
+  assert.equal(event.setBy, 'person');
+  assert.equal(event.taskId, todo.id);
+  assert.equal((await place()).event.id, event.id);
+  assert.equal(f.tasks.list({ status: ['open'] }).length, 1);
+  assert.equal(f.tasks.get(todo.id)?.dueAt, todo.dueAt);
+  assert.equal((await phone.request('calendar.add', { ...input, startAt: startAt + 60_000 })).error?.code, 'conflict');
+  await phone.call('calendar.remove', { id: event.id });
+  assert.equal(f.tasks.get(todo.id)?.status, 'open');
+  await phone.call('tasks.finish', { id: todo.id });
+  assert.equal((await phone.request('calendar.add', input)).error?.code, 'conflict');
+});
+
+test('a calendar slot cannot take someone else’s work or mix an existing task with new text', async t => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(() => { stopCalendar(f.services); f.cleanup(); });
+  createCalendar(f.services);
+  const phone = new TestClient(f.server, device(['todo']));
+  const todo = f.tasks.create({ title: 'Budget', createdBy: 'human' });
+  const args = { taskId: todo.id, rev: todo.rev, startAt: 1000, endAt: 2000 };
+  assert.equal((await phone.request('calendar.add', { ...args, text: 'New' })).error?.code, 'bad_request');
+  f.db.run('UPDATE tasks SET assignee_id = ? WHERE id = ?', ['per_ben', todo.id]);
+  assert.equal((await phone.request('calendar.add', args)).error?.code, 'not_found');
+  assert.equal(f.services.calendar!.blocksFor([todo.id]).size, 0);
+});
