@@ -49,7 +49,6 @@ export function effectful(use: ToolUse): boolean {
 
 /** Live handles the dispatcher uses while a turn runs (steer, cursor bookkeeping). */
 export interface TurnControl {
-  exactRoute?: import('../../shared/model/providers.ts').ExactRoute;
   engine?: Engine;
   /** Highest message seq included in this turn's input. */
   lastSeq: number;
@@ -97,7 +96,6 @@ export interface TurnRequest {
 export type TurnRoute = Required<Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'engine'>> & Pick<AgentActivity, 'temperature' | 'temperatureSent'> & { accountId?: string };
 
 export interface TurnPlan {
-  exactRoute?: import('../../shared/model/providers.ts').ExactRoute;
   agent: Agent;
   mode: ModeInfo;
   task?: TaskView;

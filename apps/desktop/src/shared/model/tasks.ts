@@ -8,7 +8,6 @@
 import type { UiBlock } from '../blocks/catalog.ts';
 import type { Attachment } from './chat.ts';
 import type { EstimateSource, TaskPrep, TaskWindow } from './calendar.ts';
-import type { ExactRoute } from './providers.ts';
 import type { Origin } from './origin.ts';
 
 export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped';
@@ -58,8 +57,6 @@ export interface TaskChange {
 export interface ChecklistItem { id: string; text: string; done: boolean; owner?: string; taskId?: string }
 
 export interface TaskLedger {
-  /** Dispatch constraint, not a preference. Stays with this work across owners and restarts. */
-  exactRoute?: ExactRoute;
   plan?: string[]; // the steps, "✓ " before a done one (tasks.update plan) – kept in step with checklist for older PCs
   checklist?: ChecklistItem[]; // the same steps with ids, owners and linked tasks (read through task-plan.ts readChecklist)
   item?: { of: string; id: string }; // this task is plan point `id` of task `of`, handed over (its end ticks it there)
@@ -127,8 +124,6 @@ export interface Task {
 
 /** A task with its pieces, as rendered in chats and the board. */
 export interface TaskView extends Task {
-  /** The immutable constraint from the persisted ledger. */
-  exactRoute?: ExactRoute;
   steps: Task[]; // its pieces (child tasks)
   progress: { done: number; total: number };
   conversationTitle: string; // '' when the task has no chat
@@ -153,7 +148,6 @@ export interface TaskFilter {
 }
 
 export interface CreateTaskInput {
-  exactRoute?: ExactRoute;
   conversationId?: string; // the chat to hand it over in; absent = a chat-free task
   origin?: Origin; // why it exists (runtime code only – never taken from an agent's or a person's input)
   spaceId?: string; // runtime only – a chat-free task's space (a quick task's chosen space); ignored with a chat

@@ -43,7 +43,6 @@ import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
-import { mergeExact } from '../../routing/exact.ts';
 import { modelUses } from '../../models/uses.ts';
 
 const CHAT = { capability: 'chat' } as const;
@@ -94,9 +93,8 @@ function baseUrlOf(o: Obj): string | undefined {
 /** Only known policy fields; tier bounds must be ordered. */
 export function policyOf(o: Obj): ModelPolicy {
   // pinBy is the runtime's (withOrigin); a sent one is ignored
-  onlyKeys(o, ['pin', 'effort', 'floorTier', 'ceilingTier', 'costMode', 'prefer', 'avoid', 'pinBy', 'exactRoute'], 'policy');
+  onlyKeys(o, ['pin', 'effort', 'floorTier', 'ceilingTier', 'costMode', 'prefer', 'avoid', 'pinBy'], 'policy');
   const policy: ModelPolicy = {};
-  if (o.exactRoute !== undefined) policy.exactRoute = mergeExact(o.exactRoute as ModelPolicy['exactRoute']);
   if (o.pin !== undefined && o.pin !== null) policy.pin = modelId(o, 'pin');
   const effort = optOneOf(o, 'effort', EFFORTS);
   if (effort) policy.effort = effort;
