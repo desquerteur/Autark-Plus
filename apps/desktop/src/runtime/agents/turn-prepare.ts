@@ -183,7 +183,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   }
   return {
     agent, mode, task, conversationId, ...(origin ? { origin } : {}), thread,
-    memberCursor, callId, focus, ...(trace ? { trace } : {}), previous, boundary: boundary.at, ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
+    memberCursor, plannedThrough: conversation?.lastSeq, callId, focus, ...(trace ? { trace } : {}), previous, boundary: boundary.at, ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
     ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}),
     ...(requested?.modelAt !== undefined && (boundary.at || requested.now) ? { nextModelAt: requested.modelAt } : {}), needsVision,
   };

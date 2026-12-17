@@ -105,6 +105,8 @@ export interface TurnPlan {
   /** threadKey of the turn (MAIN_THREAD, or a part's `split:<id>`) – the key of its session, turn state and ledger. */
   thread: string;
   memberCursor: number;
+  /** Last sequence already present at planning, for inputs that do not advance the cursor. */
+  plannedThrough?: number;
   /** Reply to a spoken call line; typed messages and task turns stay in the chat. */
   callId?: string;
   /** B-080: what this turn is asked – the routing category's text (the person's newest line, else the task); undefined: the mode's own category. */

@@ -313,13 +313,15 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
 
 /**
  * The safety net's chat: where the newest person's line this turn received stands – a new line of its wake's chat
- * (memberCursor, cursor] – every unseen one when the input moved no cursor – or one folded in from another chat – when the
+ * (memberCursor, cursor] – only through planning when the input moved no cursor – or one folded in from another chat – when the
  * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts):
  * one it merely read – to the manager before it joined, to another responder, to a colleague – never makes its text public.
  */
-export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): string | undefined {
+export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor' | 'plannedThrough'>, request: Pick<TurnRequest, 'control'>, cursor: number): string | undefined {
   const agentId = plan.agent.id;
-  const ranges: Array<[string, number, number]> = plan.conversationId ? [[plan.conversationId, plan.memberCursor, cursor > plan.memberCursor ? cursor : Infinity]] : [];
+  // A queued line arriving during an internal turn belongs to a later turn unless actually steered in.
+  const through = cursor > plan.memberCursor ? cursor : plan.plannedThrough ?? plan.memberCursor;
+  const ranges: Array<[string, number, number]> = plan.conversationId ? [[plan.conversationId, plan.memberCursor, through]] : [];
   for (const [chatId, folded] of request.control.others ?? []) {
     if (chatId === plan.conversationId || folded.seq <= 0) continue;
     const from = services.chats.members(chatId).find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
