@@ -168,3 +168,7 @@ screen's look changes.
 ## Calendar and task actions (#53)
 - Empty slot: the existing small list-checks icon button next to dictation opens the standard single-choice dialog. The accessible name is “Place an existing to-do”. No extra control while typing or recording.
 - Use the existing slot row gap (4px), wrap on narrow week columns. Show the selected date, local time range and zone before “Place here”. The block menu’s “Open task” action uses the existing text menu.
+
+## Team · Pause and Resume (#123)
+
+Use the existing text-only menu section before Archive on desktop and phone. Show Paused first in the secondary team line, keeping role and report count. A running turn retains its live ring until it finishes; the status line distinguishes that from an idle pause. Reuse the existing pause dot, typography, spacing and theme colors.

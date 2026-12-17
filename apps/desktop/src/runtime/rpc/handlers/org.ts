@@ -42,8 +42,8 @@ const MANAGE = { capability: 'manage' } as const;
 /** Who changes an agent through these methods – the person. */
 const PERSON = { by: HUMAN_ID } as const;
 const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
-/** Fields the human may change through agents.update (identity, org place, model policy). */
-const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills', 'modelPolicy', 'managerId', 'spaceId', 'team', 'deviceId', 'voice'] as const;
+/** Fields the human may change through agents.update (identity, org place, model policy, pause switch). */
+const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills', 'modelPolicy', 'managerId', 'spaceId', 'team', 'deviceId', 'voice', 'status'] as const;
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- spaces
@@ -140,6 +140,15 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
     throw new WorkforceError('conflict', 'The instructions changed while you were editing (in SYSTEM.md or another edit). Load the new text and save again.');
   }
   checkPlacement(ctx, patch);
+  // Only Pause and Resume come from the UI. Resume never hides a turn still running on this PC.
+  if (Object.hasOwn(patch, 'status')) {
+    if (patch.status !== 'paused' && patch.status !== 'idle') {
+      throw new WorkforceError('bad_request', "Only 'paused' (Pause) or 'idle' (Resume) can be set here.", { details: { param: 'patch.status' } });
+    }
+    if (patch.status === 'idle' && ctx.services.dispatcher?.activity().some((turn) => turn.agentId === agentId && !turn.deviceId)) {
+      return ctx.services.org.update(agentId, { ...patch, status: 'working' }, { by });
+    }
+  }
   // Values are validated by the org service (names, avatars, policies, cycles).
   return ctx.services.org.update(agentId, patch as Partial<Agent>, { by });
 }

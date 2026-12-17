@@ -76,7 +76,7 @@ export interface Methods {
   'agents.org': { params: void; result: OrgNode[] };
   'agents.templates': { params: void; result: AgentTemplate[] };
   'agents.create': { params: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string }; result: Agent };
-  'agents.update': { params: { id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'instructions' | 'mode' | 'skills' | 'modelPolicy' | 'managerId' | 'spaceId' | 'team' | 'deviceId' | 'voice'>>; /** Wave 3: the instructions an editor started from – changed meanwhile (SYSTEM.md, another edit) = 'conflict'. */ base?: { instructions: string } }; result: Agent };
+  'agents.update': { params: { id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'instructions' | 'mode' | 'skills' | 'modelPolicy' | 'managerId' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { /** Pause future turns or resume queued work. */ status?: 'paused' | 'idle' }; /** Wave 3: the instructions an editor started from – changed meanwhile (SYSTEM.md, another edit) = 'conflict'. */ base?: { instructions: string } }; result: Agent };
   'agents.archive': { params: { id: string }; result: { ok: true } };
   /** O6: brings an archived agent back (under its old manager while active, else the person). */
   'agents.restore': { params: { id: string }; result: Agent };

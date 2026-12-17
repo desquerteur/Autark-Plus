@@ -2,7 +2,7 @@
 // sidebar rows, the agent page's name dropdown, a person's page and the org rows alike. Agent: Message ·
 // Browser · Open in side panel (its browser as a tab of the side pane) · Connect Telegram… · Duplicate… and
 // Change reports-to… (both "set up with AI": the Manager's chat opens with
-// the request, the skill agent-duplicate does the copy) · Export · Archive; an archived agent offers Restore.
+// the request, the skill agent-duplicate does the copy) · Export · Pause / Resume · Archive; an archived agent offers Restore.
 // Person: Message · Edit · Invite a device · Devices and chats · Remove access – F14: for someone who never joined
 // "Remove" instead (people.remove: they leave the team for good). Text only, no icons.
 // Owns: which items an agent or a person offers and what they call. Never: draws a menu or a dialog (the
@@ -68,6 +68,14 @@ async function restoreAgent(agent: Agent): Promise<void> {
   try { upsertById(agents, await rpc.call('agents.restore', { id: agent.id })); } catch (error) { toastError(error, 'Could not restore'); }
 }
 
+async function setPaused(agent: Agent, paused: boolean): Promise<void> {
+  try {
+    upsertById(agents, await rpc.call('agents.update', { id: agent.id, patch: { status: paused ? 'paused' : 'idle' } }));
+  } catch (error) {
+    toastError(error, paused ? 'Could not pause' : 'Could not resume');
+  }
+}
+
 export function agentMenu(agent: Agent): MenuSection[] {
   if (agent.archivedAt !== undefined) return [{ items: [{ label: 'Restore', onSelect: () => void restoreAgent(agent) }] }];
   const browserShown = agentBrowser.value === agent.id && route.value.view === 'team' && route.value.agentId === agent.id;
@@ -83,6 +91,10 @@ export function agentMenu(agent: Agent): MenuSection[] {
       { label: 'Change reports-to…', onSelect: () => void setUpWithAi(reportsToRequest(agent)) },
       ...(platform === 'desktop' ? [{ label: 'Export', onSelect: () => void exportAgent(agent) }] : []),
     ] },
+    ...(can('agents.update') ? [{ items: [{
+      label: agent.status === 'paused' ? 'Resume' : 'Pause',
+      onSelect: () => void setPaused(agent, agent.status !== 'paused'),
+    }] }] : []),
     { items: [{ label: 'Archive', danger: true, onSelect: () => void archiveAgent(agent) }] },
   ];
 }

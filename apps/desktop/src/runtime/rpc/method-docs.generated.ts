@@ -40,7 +40,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "agents.setHome": {"params":"{ agentId: string; home: string | null }","note":"sets (an absolute folder) or clears (null / '') the agent's home project."},
   "agents.setHuman": {"params":"{ agentId: string; text: string }","note":"'manage': writes the agent's HUMAN.md – the person's own lines, last in its system prompt ('' empties it); returns its text."},
   "agents.templates": {"params":"void"},
-  "agents.update": {"params":"{ id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'instructions' | 'mode' | 'skills' | 'modelPolicy' | 'managerId' | 'spaceId' | 'team' | 'deviceId' | 'voice'>>; base?: { instructions: string } }"},
+  "agents.update": {"params":"{ id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'instructions' | 'mode' | 'skills' | 'modelPolicy' | 'managerId' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { status?: 'paused' | 'idle' }; base?: { instructions: string } }"},
   "apps.add": {"params":"{ entries: Array<{ name: string; entry: Record<string, unknown> }> }"},
   "apps.list": {"params":"void","note":"Every connector with its state (no tokens, no header or env values)."},
   "apps.reconnect": {"params":"{ id: string; name?: string; transport?: 'http' | 'stdio' | 'mail' }","note":"Connects again; an MCP server that needs a sign-in opens it in the system browser ('waiting')."},

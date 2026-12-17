@@ -49,6 +49,11 @@ export class IncomingLines {
   async urgent(agentId: string, conversationId: string, taskId?: string): Promise<void> {
     const services = this.deps.services();
     const entry = this.runs.get(agentId);
+    // A pause leaves the current turn alone. Keep even a direct urgent line for Resume.
+    if (services.org.get(agentId)?.status === 'paused') {
+      if (!taskId) services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: `chat:${conversationId}` });
+      return;
+    }
     const live = entry && !entry.controller.signal.aborted ? entry : undefined;
     if (taskId && live?.taskId === taskId) return; // already working on it
     if (!taskId && live) this.endWait(live);
@@ -72,7 +77,7 @@ export class IncomingLines {
     // Interrupt other work: a turn that started in this chat while we tried to steer already reads
     // the new message; urgent task work cuts off only less urgent work (yields).
     const overtaken = taskId ? current !== undefined && this.yields(services, current, taskId) : current === entry || current?.conversationId !== conversationId;
-    if (current && overtaken && !current.controller.signal.aborted) {
+    if (current && overtaken && !current.controller.signal.aborted && services.org.get(agentId)?.status !== 'paused') {
       // At the turn's next tool boundary: a call in flight is never cut mid-way (dispatch-boundary.ts).
       const reason = taskId ? 'Interrupted by urgent work.' : 'Interrupted by an important message.';
       const before = current.boundary.deferred;
@@ -119,6 +124,7 @@ export class IncomingLines {
 
   /** B-080: the unseen lines of `conversationId` into `entry`'s running turn – its own chat or another – one fold at a time per chat, a refused one tried again (dispatch-fold.ts). */
   private fold(entry: RunEntry, conversationId: string): Promise<SteerResult> {
+    if (this.deps.services().org.get(entry.agentId)?.status === 'paused') return Promise.resolve('held');
     if (entry.reason === 'fold') {
       // A context fold's turn takes no line. A person's line for me goes first: it cuts the fold at its next tool boundary
       // (nothing is marked then) and runs as its own turn; a colleague's line, also a push line, waits the one turn the fold
@@ -136,7 +142,8 @@ export class IncomingLines {
       ? Math.max(entry.control.lastSeq, entry.control.steeredSeq)
       : entry.control.others?.get(conversationId)?.seq ?? 0;
     if (personLine(services, entry.agentId, conversationId, { seq: taken })) this.endWait(entry);
-    const stillRunning = () => this.runs.get(entry.agentId) === entry && !entry.controller.signal.aborted;
+    const stillRunning = () => this.runs.get(entry.agentId) === entry && !entry.controller.signal.aborted
+      && services.org.get(entry.agentId)?.status !== 'paused';
     const attempt = () => (entry.conversationId === conversationId
       ? steerTurnResult(services, entry, conversationId, stillRunning)
       : steerOtherResult(services, entry, conversationId, stillRunning));

@@ -141,6 +141,9 @@ test('teamHeadline: agents, then working and waiting from the live state, zero c
 test('status: live activity wins; the line prefers the live note, then status note, then role', () => {
   const idle = agent('a', { role: 'Video editor', statusNote: 'stale note' });
   const live = { agentId: 'a', runId: 'run_1', note: 'rendering intro (2/5)', startedAt: 0 };
+  const paused = agent('paused', { status: 'paused', statusNote: 'stale step' });
+  assert.equal(agentStatusLine(paused, undefined), 'Paused');
+  assert.equal(agentStatusLine(paused, live), 'Paused · Finishing current turn');
   assert.equal(effectiveStatus(idle, live), 'working');
   assert.equal(effectiveStatus(idle, undefined), 'idle');
   assert.equal(agentStatusLine(idle, live), 'rendering intro (2/5)');
@@ -198,6 +201,7 @@ test('F18: the Team page line is the structure – role and direct reports – w
   const manager = agent('ag_konrad', { role: 'Personal manager', status: 'working', statusNote: 'Reviewing the launch plan' });
   const [root] = buildOrg([manager, agent('ag_nora', { managerId: 'ag_konrad' }), agent('ag_mara', { managerId: 'ag_konrad' }), agent('ag_ida', { managerId: 'ag_nora' })]);
   assert.equal(structureLine(manager, root.reports.length), 'Personal manager · 2 reports', 'direct reports; the live note stays out');
+  assert.equal(structureLine(agent('ag_nora', { status: 'paused' }), 1), 'Paused · Role · 1 report');
   assert.equal(structureLine(agent('ag_nora'), 1), 'Role · 1 report');
   assert.equal(structureLine(agent('ag_ida'), 0), 'Role', 'a leaf: the role alone');
   assert.equal(structureLine(agent('ag_x', { role: ' ' }), 3), '3 reports');

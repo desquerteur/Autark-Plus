@@ -145,13 +145,14 @@ export function effectiveStatus(agent: Pick<Agent, 'status'>, live: AgentActivit
  * under an agent's name – its role, and for a manager how many report to it directly ("Head of sales · 3 reports");
  * the live state stays in the avatar ring and the headline.
  */
-export function structureLine(agent: Pick<Agent, 'role'>, reports: number): string {
+export function structureLine(agent: Pick<Agent, 'role' | 'status'>, reports: number): string {
   const count = reports > 0 ? `${reports} ${reports === 1 ? 'report' : 'reports'}` : '';
-  return [agent.role.trim(), count].filter(Boolean).join(' · ');
+  return [agent.status === 'paused' ? AGENT_STATUS_LABELS.paused : '', agent.role.trim(), count].filter(Boolean).join(' · ');
 }
 
 /** The one-line status under an agent's name: live note, else status note, else role. */
 export function agentStatusLine(agent: Pick<Agent, 'status' | 'statusNote' | 'role'>, live: AgentActivity | undefined): string {
+  if (agent.status === 'paused') return live ? 'Paused · Finishing current turn' : AGENT_STATUS_LABELS.paused;
   if (live?.note) return live.note;
   if (live) return AGENT_STATUS_LABELS.working;
   if (agent.statusNote && agent.status !== 'idle') return agent.statusNote;
