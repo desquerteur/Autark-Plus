@@ -4,7 +4,7 @@
 //   task and owner. Handing a linked point to someone else gives its task to them.
 // - itemEnded: when that task is done its point is ticked; when it is dropped the point is back on the holder's list as a
 //   plain open one. A status line in the holder's chat says so.
-// Plus keeps no task threads and no "Run again" here – both are wave C.
+// Run again (rpc/handlers/task-repeat.ts) copies the words, never the old links or ticks.
 // Owns: those two. Never: ticks a point of a finished holder, or writes anything but the holder's plan.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';

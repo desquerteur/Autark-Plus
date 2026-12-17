@@ -114,3 +114,19 @@ test('the to-do button on a colleague\'s phone: a screenshot, a quick task to an
   assert.equal(r.tasks.get(kept.task.id)!.assigneeId, ben.person.id, 'without agents of theirs a colleague keeps it');
   await assert.rejects(anna.client.call('files.upload', { name: 'x.exe', mime: 'application/octet-stream', dataBase64: 'AA==' }), /speech and screenshots/);
 });
+
+test('Run again respects the caller’s ownership and keeps their own to-do theirs', async t => {
+  const r = peopleRig();
+  t.after(() => r.cleanup());
+  const anna = await r.join('Anna Berg');
+  const ben = await r.join('Ben Vogt');
+  const chat = r.chats.create({ agentIds: ['ag_research'], people: [anna.person.id, ben.person.id], createdBy: 'human', title: 'Review' });
+  const task = await anna.client.call<TaskView>('tasks.create', { conversationId: chat.id, title: 'Check the draft', to: 'me' });
+  const done = await anna.client.call<TaskView>('tasks.finish', { id: task.id });
+  const request = { repeatFrom: done.id, rev: done.rev, confirmed: true, clientId: 'again' };
+  await assert.rejects(ben.client.call('tasks.create', request));
+  const copy = await anna.client.call<TaskView>('tasks.create', request);
+  assert.notEqual(copy.id, done.id);
+  assert.equal(r.tasks.get(copy.id)!.assigneeId, anna.person.id);
+  assert.equal(copy.assigneeId, undefined);
+});

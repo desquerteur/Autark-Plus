@@ -20,6 +20,7 @@ import { formsOf } from '../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
 import { bad, capJson, id, input, notFound, onlyKeys, optBool, optId, oneOf, optNum, optObj, optOneOf, optStrings, optText, text, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
+import { repeatTask } from '../rpc/handlers/task-repeat.ts';
 import { quickCreate } from '../tasks/quick.ts';
 import { attachmentsOf } from '../rpc/handlers/chats.ts';
 import { chatAccess, membership, readsTask, uploadedBy } from './access.ts';
@@ -79,6 +80,12 @@ export function registerPersonTasks(table: HandlerTable): void {
   table.addPerson('tasks.create', async (params, ctx) => {
     const person = caller(ctx);
     const o = input(params);
+    if ('repeatFrom' in o) {
+      const source = changeable(readable(ctx, person, id(o, 'repeatFrom')), person);
+      if (source.files?.some(file => !uploadedBy(ctx.services.db, person.id, file.fileId))) bad('repeatFrom', 'a task with your own uploads');
+      const copy = repeatTask(ctx.services, source, person.id, o);
+      return viewTaskFor(ctx.services, person.id, readable(ctx, person, copy.id));
+    }
     onlyKeys(o, ['conversationId', 'title', 'notes', 'plan', 'to', 'dueAt', 'priority', 'doneWhen', 'parentId', 'clientId']);
     const conversationId = optId(o, 'conversationId');
     const chat = conversationId ? ctx.services.chats.get(conversationId) : undefined;

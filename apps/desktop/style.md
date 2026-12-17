@@ -160,3 +160,7 @@ screen's look changes.
 - Newest first. Each row has 6px vertical padding, a muted 12px date and author, a 2px gap and a 13px `--text` summary. Only linked chat previews are underlined (3px offset); Enter opens the source.
 - Wrap long words inside the available width. Keep a 2px `--focus` outline with 2px offset and 44px minimum touch targets on coarse pointers. No new icons, assets or theme colors.
 - Checklist links open within the current task surface, as the steps list does.
+
+## Run again (#53) — RunAgain.tsx
+- Use the standard secondary button below a finished task’s result, above Recent activity. Keep 16px below it and at least 44px height for touch.
+- Use the existing confirmation dialog with its Cancel action first, danger action “Start new task” second. Show the risk of repeated external actions, owner and brief as text. Preserve line breaks and wrap long words inside the dialog. No custom colors or icons.

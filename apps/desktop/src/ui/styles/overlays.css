@@ -22,6 +22,7 @@ dialog.dialog[open]::backdrop { animation: wf-fade-in .16s ease-out; }
 .dialog-actions > .button.small, .dialog-actions > span > .button.small { min-height: 36px; padding: 7px 14px; border-radius: var(--r-md); font-size: 13px; }
 /* confirm host: short title, one line of text, Cancel + one action */
 .dialog-text:empty { display: none; }
+.dialog-text.multiline { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* B-044 visual pass, round 2 – a form taller than the window keeps its title and its buttons: the title row
    and the footer (DialogActions, lib/dialog.tsx) are fixed parts of the dialog's column and only the content
    between them scrolls – its scrollbar at the card's edge between the two (10 px, base.css ::-webkit-scrollbar)

@@ -22,6 +22,7 @@ import { AskBlock } from '../blocks/AskBlock.tsx';
 import { askTargetOf, isFinished, ownerOf, progressLabel } from './model.ts';
 import { NotesClamp, ProgressBar, StatusGlyph } from './parts.tsx';
 import { StepList } from './StepList.tsx';
+import { RunAgain } from './RunAgain.tsx';
 import { ResultView } from './ResultView.tsx';
 import { TitleField } from './TaskFields.tsx';
 import { TaskHistory } from './TaskHistory.tsx';
@@ -95,6 +96,7 @@ export function TaskDetail(props: { taskId: string; onClose: () => void; onOpen?
             </section>
           )}
           <ResultView task={task} />
+          <RunAgain task={task} onOpen={open} />
           <TaskHistory task={task} />
         </div>
       </div>

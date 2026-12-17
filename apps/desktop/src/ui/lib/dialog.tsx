@@ -139,6 +139,7 @@ export function DialogActions(props: { message?: string; tone?: 'error' | 'ok' |
 
 interface ConfirmRequest {
   title: string;
+  multiline?: boolean;
   body?: string;
   confirmLabel: string;
   danger?: boolean;
@@ -163,7 +164,7 @@ function ask(request: Omit<ConfirmRequest, 'resolve'>): Promise<string | null> {
 addBackLayer({ open: () => pending.peek() !== null, close: () => { pending.peek()?.resolve(null); pending.value = null; } });
 
 /** Asks once; resolves true when confirmed. */
-export async function confirm(options: { title: string; body?: string; confirmLabel?: string; danger?: boolean }): Promise<boolean> {
+export async function confirm(options: { title: string; multiline?: boolean; body?: string; confirmLabel?: string; danger?: boolean }): Promise<boolean> {
   return (await ask({ confirmLabel: 'Confirm', ...options })) !== null;
 }
 
@@ -188,7 +189,7 @@ export function ConfirmHost() {
   return (
     <Dialog open={!!request} onClose={() => done(null)} title={request?.title} width={400}>
       <form onSubmit={(event) => { event.preventDefault(); done(request?.choices ? picked : text); }}>
-        {request?.body && <p class="dialog-text">{request.body}</p>}
+        {request?.body && <p class={request.multiline ? 'dialog-text multiline' : 'dialog-text'}>{request.body}</p>}
         {request?.choices && (
           <div class="dialog-choices" role="radiogroup" aria-label={request.title}>
             {request.choices.map((choice) => (

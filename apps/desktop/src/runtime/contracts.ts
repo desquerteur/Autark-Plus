@@ -160,7 +160,7 @@ export interface TaskService {
   list(filter?: TaskFilter): TaskView[];
   get(id: string): TaskView | undefined;
   /** `fromRun`: the run that caused it – its anchor message carries meta.fromRun. The owner is set (an agent, the person or a colleague). */
-  create(input: CreateTaskInput & { createdBy: string }, options?: { fromRun?: string }): TaskView;
+  create(input: CreateTaskInput & { createdBy: string }, options?: { fromRun?: string; clientId?: string }): TaskView;
   /** New work for `to` ("me", "team", an agent, the person or a colleague by id) – "team" picks one owner now (tasks/give.ts). */
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: { fromRun?: string; team?: string; route?: Omit<NextRoute, 'at' | 'reason'> }): Promise<TaskView>;
   /** Fields; status 'waiting' with waitingOn sets a wait, 'open' ends it (a person's 'open' reopens finished work); plan, fact. */

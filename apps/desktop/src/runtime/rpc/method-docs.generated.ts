@@ -330,7 +330,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "tabs.positions": {"params":"void"},
   "tabs.set": {"params":"{ spaces: SideSpaces; closed?: string[] }"},
   "tasks.answerCard": {"params":"{ ids: string[]; reply?: string }","note":"#53 wave B: one answer for a bundled \"Waiting on you\" card – every task on it stops waiting (tasks/cards.ts)"},
-  "tasks.create": {"params":"Omit<CreateTaskInput, 'origin' | 'spaceId' | 'files' | 'assigneeKind' | 'assigneeId'> & { to?: string }","note":"`to`: an agent id, 'human', a colleague's per_… id, 'team' (Autark picks one owner now) or 'me' (default). No conversationId = a chat-free task."},
+  "tasks.create": {"params":"Omit<CreateTaskInput, 'origin' | 'spaceId' | 'files' | 'assigneeKind' | 'assigneeId'> & { to?: string } | { repeatFrom: string; rev: number; confirmed: true; clientId: string }","note":"`to`: an agent id, 'human', a colleague's per_… id, 'team' (Autark picks one owner now) or 'me' (default). No conversationId = a chat-free task. Run again: confirm the finished revision and reuse clientId on retry."},
   "tasks.delete": {"params":"{ id: string }"},
   "tasks.finish": {"params":"{ id: string; status?: 'done' | 'dropped'; answer?: unknown; note?: string; clientId?: string }"},
   "tasks.get": {"params":"{ id: string }"},

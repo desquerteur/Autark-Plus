@@ -127,8 +127,8 @@ export interface Methods {
   // ----------------------------------------------------------------- tasks
   'tasks.list': { params: TaskFilter | void; result: TaskView[] };
   'tasks.get': { params: { id: string }; result: TaskView };
-  /** `to`: an agent id, 'human', a colleague's per_… id, 'team' (Autark picks one owner now) or 'me' (default). No conversationId = a chat-free task. */
-  'tasks.create': { params: Omit<CreateTaskInput, 'origin' | 'spaceId' | 'files' | 'assigneeKind' | 'assigneeId'> & { to?: string }; result: TaskView };
+  /** `to`: an agent id, 'human', a colleague's per_… id, 'team' (Autark picks one owner now) or 'me' (default). No conversationId = a chat-free task. Run again: confirm the finished revision and reuse clientId on retry. */
+  'tasks.create': { params: Omit<CreateTaskInput, 'origin' | 'spaceId' | 'files' | 'assigneeKind' | 'assigneeId'> & { to?: string } | { repeatFrom: string; rev: number; confirmed: true; clientId: string }; result: TaskView };
   /** `status` 'open': resume a paused task or reopen a finished one. */
   'tasks.update': { params: { id: string; rev?: number; patch: Partial<Pick<Task, 'title' | 'notes' | 'dueAt' | 'priority' | 'doneWhen' | 'dependsOn' | 'sort'>> & { plan?: string[]; status?: 'open' } }; result: TaskView };
   /** Gives the task to `to` (as tasks.create); the receiver hears at once, the giver hears how it ends. */

@@ -19,6 +19,7 @@ import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decli
 import { snoozeChanged } from '../../tasks/timers.ts';
 import { POST_PRIORITIES, rewordPost, scheduledPost } from '../../schedules/post.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
+import { repeatTask } from './task-repeat.ts';
 import { registerTaskLinks } from './task-links.ts';
 import { MAX_CARD_TASKS } from '../../tasks/cards.ts';
 import { PREVIEW_MAX, previewTimes } from '../../schedules/preview.ts';
@@ -143,6 +144,8 @@ export function register(table: HandlerTable): void {
   table.add('tasks.list', (params, ctx) => ctx.services.tasks.list(filterOf(params)), TASKS);
   table.add('tasks.get', (params, ctx) => taskOrThrow(ctx.services, id(input(params))), TASKS);
   table.add('tasks.create', (params, ctx) => {
+    const o = input(params);
+    if ('repeatFrom' in o) return repeatTask(ctx.services, taskOrThrow(ctx.services, id(o, 'repeatFrom')), HUMAN_ID, o);
     const { input: fields, to } = createInput(params);
     return ctx.services.tasks.createTo({ ...fields, createdBy: HUMAN_ID }, to);
   }, TASKS);

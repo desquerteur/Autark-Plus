@@ -104,5 +104,23 @@ test('Work: one bundled card for one question, one answer for all; linked plan p
   await page.waitForFunction(id => location.hash.includes(id), linkedId, { polling: 100 });
   await rpc.call('tasks.finish', { id: linkedId });
   await until(async () => (await rpc.call('tasks.get', { id: holder.id })).ledger.plan.includes('✓ Build installer'), 'the point is ticked');
+  // The finished child stays finished. Cancel does nothing; a double click has one confirmation.
+  const repeat = page.locator('.tasks-detail .task-repeat');
+  await repeat.waitFor();
+  const copies = async () => (await rpc.call('tasks.list', { status: ['open'], includeSteps: true }))
+    .filter(task => task.title === 'Build installer' && task.id !== linkedId);
+  await repeat.click();
+  const dialog = page.locator('dialog[open]').filter({ hasText: 'Run again?' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal((await copies()).length, 0);
+  await repeat.evaluate(button => { button.click(); button.click(); });
+  assert.match(await dialog.innerText(), /payments/);
+  await dialog.getByRole('button', { name: 'Start new task' }).click();
+  await until(async () => (await copies()).length > 0, 'repeat created a fresh task');
+  const [copy, ...extra] = await copies();
+  assert.equal(extra.length, 0);
+  assert.equal(copy.parentId, undefined);
+  assert.equal((await rpc.call('tasks.get', { id: linkedId })).status, 'done');
+  await page.waitForFunction(id => location.hash.includes(id), copy.id);
   assert.deepEqual(errors, []);
 });
