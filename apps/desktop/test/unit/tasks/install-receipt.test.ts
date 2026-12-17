@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { agent, harness } from '../chat/harness.ts';
@@ -99,6 +99,52 @@ test('without a known target version an install landed when the version changed'
   new KvRepo(moved.h.db).set('system', 'install', { from: '0.3.4', at: 0 }, 0);
   assert.equal(recordStart(moved.h.services, { version: '0.3.5-local.2', interrupted: 1, continued: 1 })?.text, 'Updated to 0.3.5-local.2 · 1 task continued');
   assert.deepEqual(notes(moved.h), [], 'no agent named: no note');
+});
+
+// The Windows helper appends across attempts. A fresh file alone cannot identify the installer that ran.
+const started = '17.12.2026  8:59:01,00 helper started; waiting for the app (pid 4242) to end\r\n';
+const success = started + 'app ended; installer starts\r\ninstaller ended (exit code 0)\r\nnew version started\r\n';
+
+function recoverReinstall(log: string | undefined, options: { stale?: boolean; to?: string; pid?: number } = {}) {
+  const { h, chat, logs } = team('0.4.2', options.pid ?? 5252);
+  const at = h.clock.now() - 60_000;
+  if (log !== undefined) {
+    const file = path.join(logs, 'update-helper.log');
+    writeFileSync(file, log);
+    const written = new Date(at + (options.stale ? -5000 : 5000));
+    utimesSync(file, written, written);
+  }
+  new KvRepo(h.db).set('system', 'install', { from: '0.4.2', to: options.to, installer, pid: 4242, by: { agentId: 'ag_jonas', conversationId: chat.id }, at }, at);
+  h.ownership.recover({ interruptedRuns: [] });
+  const notice = recordStart(h.services, { version: '0.4.2', interrupted: 0, continued: 3 });
+  assert.equal(record(h), undefined);
+  const receipts = notes(h);
+  assert.equal(receipts.length, 1);
+  const [note] = receipts;
+  assert.ok(note);
+  return { notice, note };
+}
+
+test('same-version app.install without a target: both receipts recognize a successful reinstall', () => {
+  const { notice, note } = recoverReinstall(success);
+  assert.equal(notice?.text, 'Reinstalled 0.4.2 · 3 tasks continued');
+  assert.equal(notice?.failed, undefined);
+  assert.match(note, /reinstalled 0\.4\.2/i);
+});
+
+test('same-version app.install: only the current completed attempt counts', () => {
+  for (const log of [undefined, success + started, success + started + 'the installer is missing',
+    success.replace('4242', '9999'), success.replace('code 0', 'code 2'), success + started + 'installer ended (exit code 2)']) {
+    const { notice, note } = recoverReinstall(log);
+    assert.equal(notice?.failed, true, log);
+    assert.match(note, /did not land/);
+  }
+  assert.equal(recoverReinstall(success, { stale: true }).notice?.failed, true);
+  assert.equal(recoverReinstall(success, { to: '0.4.4' }).notice?.failed, true);
+  assert.match(recoverReinstall(success.replace('code 0', 'code 1073751882')).notice!.text, /Smart App Control/);
+  const pending = recoverReinstall(success, { pid: 4242 });
+  assert.equal(pending.notice, undefined);
+  assert.match(pending.note, /did not start/);
 });
 
 test("the updater's own install keeps its version in a record of its own; a cancel drops it without a note", () => {
