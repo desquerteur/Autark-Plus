@@ -94,6 +94,20 @@ for (const width of [1280, 360]) test('Place existing task and open its block at
       assert.equal(await open.isVisible(), true, 'the menu stays open after release');
       assert.equal(await page.locator('.day-block-popover').count(), 0, 'no competing block popup');
       assert.equal(await block.getAttribute('aria-expanded'), 'false');
+      // No intervening pointerdown: a cancelled compatibility click must not
+      // leave the next keyboard activation looking like the old long press.
+      await page.keyboard.press('Escape');
+      await open.waitFor({ state: 'hidden', timeout: 3000 });
+      await block.focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.day-block-popover').waitFor({ timeout: 3000 });
+      assert.equal(await block.getAttribute('aria-expanded'), 'true', 'the first Enter opens the block');
+      await page.keyboard.press('Escape');
+      await page.locator('.day-block-popover').waitFor({ state: 'hidden', timeout: 3000 });
+      await down(block);
+      try { await open.waitFor({ timeout: 5000 }); }
+      finally { await up(); }
+      assert.deepEqual(await clicks(), []);
       await down(open);
       await up();
     } finally { await cdp.detach(); }

@@ -112,6 +112,9 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
       // the click that ends a long press must not also open the row
       if (!fired.current) return;
       fired.current = false;
+      // A prevented touchend may leave no compatibility click to consume.
+      // Keyboard and assistive activations have no click count and are independent.
+      if (event.detail === 0) return;
       event.preventDefault();
       event.stopPropagation();
     },
