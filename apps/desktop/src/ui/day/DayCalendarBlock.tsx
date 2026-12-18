@@ -101,9 +101,12 @@ export function DayBlock(props: DayBlockProps) {
       <div ref={ref} class="day-block" data-kind={event.kind} data-state={event.state} data-readonly={readOnly ? 'true' : undefined}
         data-dragging={offset ? 'true' : undefined} data-short={height < 34 ? 'true' : undefined}
         style={{ top: `${top}px`, height: `${height}px`, left: `calc(${props.lane * width}% + 2px)`, width: `calc(${width}% - 4px)` }}
-        onContextMenu={menu.onContextMenu} onClickCapture={menu.onClickCapture}
+        onContextMenu={menu.onContextMenu} onClickCapture={menu.onClickCapture} onTouchEnd={menu.onTouchEnd}
         onPointerDown={(e) => { menu.onPointerDown(e); onPointerDown(e); }} onPointerMove={(e) => { menu.onPointerMove(e); onPointerMove(e); }}
-        onPointerUp={(e) => { menu.onPointerUp(); onPointerUp(e); }}
+        onPointerUp={(e) => {
+          if (menu.onPointerUp()) { drag.current = null; setOffset(0); }
+          else onPointerUp(e);
+        }}
         onPointerCancel={() => { menu.onPointerCancel(); drag.current = null; setOffset(0); }}>
         {(check || (event.kind === 'todo' && done)) && (
           <button type="button" class={`day-block-check${done ? ' done' : ''}`} disabled={done} aria-label={`Done: ${title}`}

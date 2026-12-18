@@ -79,6 +79,8 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
       cancel();
       if (fired.current) { if (touch.current) dropTouchSelection(); return; } // the long press already opened it
       open(event.clientX, event.clientY, event.currentTarget as HTMLElement | null, host(event));
+      // Some platforms deliver contextmenu before our long-press timer fires.
+      if (touch.current && current.peek()) fired.current = true;
     },
     onPointerDown: (event: PointerEvent) => {
       fired.current = false;
@@ -99,7 +101,12 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
       const at = press.current;
       if (at && Math.hypot(event.clientX - at.x, event.clientY - at.y) > MOVE_SLOP) cancel();
     },
-    onPointerUp: cancel,
+    onPointerUp: () => { cancel(); return fired.current; },
+    onTouchEnd: (event: TouchEvent) => {
+      // The new menu may be under this finger. Its compatibility click would
+      // target an item, bypassing the original row's onClickCapture entirely.
+      if (fired.current && event.cancelable) event.preventDefault();
+    },
     onPointerCancel: cancel,
     onClickCapture: (event: MouseEvent) => {
       // the click that ends a long press must not also open the row
